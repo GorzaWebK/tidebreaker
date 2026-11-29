@@ -1,0 +1,183 @@
+// All sound is made in code with the Web Audio API: booms, cracks, splashes, waves and a shanty.
+export class Audio {
+  constructor() {
+    this.ctx = null;
+    this.vol = 0.8; this.musicVol = 0.35; this.muted = false;
+    this.listener = { x: 0, y: 0, z: 0, yaw: 0 };
+  }
+  start() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.connect(this.ctx.destination);
+    this.sfx = this.ctx.createGain(); this.sfx.connect(this.master);
+    this.music = this.ctx.createGain(); this.music.connect(this.master);
+    this.applyVolume();
+    // white noise buffer reused by every noisy sound
+    const len = this.ctx.sampleRate * 2;
+    this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.startWaves();
+  }
+  applyVolume() {
+    if (!this.ctx) return;
+    this.master.gain.value = this.muted ? 0 : this.vol;
+    this.music.gain.value = this.musicVol * 0.5;
+  }
+  setListener(x, y, z, yaw) { Object.assign(this.listener, { x, y, z, yaw }); }
+
+  // a gain + stereo pan for a sound at a world position
+  spatial(pos, base = 1) {
+    const c = this.ctx;
+    const g = c.createGain();
+    let vol = base, pan = 0;
+    if (pos) {
+      const dx = pos.x - this.listener.x, dz = pos.z - this.listener.z, dy = pos.y - this.listener.y;
+      const d = Math.hypot(dx, dy, dz);
+      vol = base / (1 + d * d / 220);
+      // right is -x at yaw 0 (looking +z)
+      const s = Math.sin(this.listener.yaw), co = Math.cos(this.listener.yaw);
+      const right = -(dx * co) + dz * s;
+      pan = Math.max(-1, Math.min(1, right / (Math.abs(right) + 6)));
+    }
+    g.gain.value = vol;
+    const p = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (p) { p.pan.value = pan; g.connect(p); p.connect(this.sfx); } else g.connect(this.sfx);
+    return g;
+  }
+  noiseSrc() { const s = this.ctx.createBufferSource(); s.buffer = this.noise; s.loop = true; s.loopStart = Math.random(); return s; }
+
+  boom(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const out = this.spatial(pos, 1.3);
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.5);
+    const og = c.createGain(); og.gain.setValueAtTime(1.2, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+    o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.8);
+    const n = this.noiseSrc();
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(200, t + 0.9);
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+    n.connect(f); f.connect(ng); ng.connect(out); n.start(t); n.stop(t + 1.2);
+  }
+  crack(pos, big = true) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const out = this.spatial(pos, big ? 1.1 : 0.5);
+    for (let k = 0; k < (big ? 4 : 2); k++) {
+      const n = this.noiseSrc();
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900 + Math.random() * 1600; f.Q.value = 3;
+      const g = c.createGain(); const s = t + k * 0.035 + Math.random() * 0.02;
+      g.gain.setValueAtTime(0, t); g.gain.setValueAtTime(0.8, s); g.gain.exponentialRampToValueAtTime(0.001, s + 0.12);
+      n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(s + 0.15);
+    }
+    const o = c.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.25);
+    const og = c.createGain(); og.gain.setValueAtTime(0.7, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.35);
+  }
+  splash(pos, big) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const out = this.spatial(pos, big ? 0.8 : 0.3);
+    const n = this.noiseSrc();
+    const f = c.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(big ? 3000 : 4000, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.7);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0, t); g.gain.linearRampToValueAtTime(0.9, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + (big ? 0.9 : 0.4));
+    n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + 1);
+  }
+  knock(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const out = this.spatial(pos, 0.5);
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(420 + Math.random() * 80, t);
+    o.frequency.exponentialRampToValueAtTime(140, t + 0.06);
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
+    const g = c.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + 0.1);
+  }
+  sparkle(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const out = this.spatial(pos, 0.5);
+    [1320, 1760, 2093, 2637].forEach((fr, k) => {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = fr;
+      const g = c.createGain(); const s = t + k * 0.05;
+      g.gain.setValueAtTime(0, t); g.gain.setValueAtTime(0.25, s); g.gain.exponentialRampToValueAtTime(0.001, s + 0.35);
+      o.connect(g); g.connect(out); o.start(t); o.stop(s + 0.4);
+    });
+  }
+  bell(times = 1) {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    for (let k = 0; k < times; k++) {
+      const t = c.currentTime + k * 0.45;
+      for (const [m, a] of [[1, 0.5], [2.76, 0.2], [5.4, 0.1]]) {
+        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = 660 * m;
+        const g = c.createGain(); g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+        o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + 1.7);
+      }
+    }
+  }
+  click() {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = 900;
+    const g = c.createGain(); g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + 0.06);
+  }
+
+  startWaves() {
+    const c = this.ctx;
+    const n = this.noiseSrc();
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
+    const g = c.createGain(); g.gain.value = 0.12;
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.13;
+    const lg = c.createGain(); lg.gain.value = 0.07;
+    lfo.connect(lg); lg.connect(g.gain);
+    n.connect(f); f.connect(g); g.connect(this.sfx);
+    n.start(); lfo.start();
+  }
+
+  // a jolly little shanty in D minor, made of plucked and squeezebox-ish notes
+  startMusic() {
+    if (!this.ctx || this.musicOn) return;
+    this.musicOn = true;
+    const c = this.ctx;
+    const bpm = 112, beat = 60 / bpm;
+    const N = { D3: 146.8, A2: 110, F3: 174.6, C3: 130.8, G3: 196, A3: 220, Bb3: 233.1, C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, G4: 392, A4: 440 };
+    const melody = [
+      ['D4', 1], ['D4', 0.5], ['E4', 0.5], ['F4', 1], ['D4', 1], ['A4', 1.5], ['G4', 0.5], ['F4', 1], ['E4', 1],
+      ['C4', 1], ['C4', 0.5], ['D4', 0.5], ['E4', 1], ['C4', 1], ['G4', 1.5], ['F4', 0.5], ['E4', 1], ['D4', 1],
+      ['D4', 1], ['D4', 0.5], ['E4', 0.5], ['F4', 1], ['G4', 1], ['A4', 1], ['A4', 1], ['G4', 1], ['F4', 1],
+      ['E4', 1], ['C4', 1], ['E4', 1], ['G4', 1], ['F4', 1], ['E4', 1], ['D4', 2],
+    ];
+    const bass = ['D3', 'A2', 'D3', 'A2', 'C3', 'G3', 'C3', 'A2', 'D3', 'A2', 'F3', 'C3', 'A2', 'C3', 'D3', 'D3'];
+    let next = c.currentTime + 0.2;
+    const loopLen = melody.reduce((a, [, d]) => a + d, 0) * beat;
+    const schedule = () => {
+      if (!this.musicOn) return;
+      while (next < c.currentTime + 1.5) {
+        let t = next;
+        for (const [note, d] of melody) { this.note(N[note], t, d * beat * 0.92, 'sawtooth', 0.07); t += d * beat; }
+        bass.forEach((b, i) => { this.note(N[b] / 2, next + i * 2 * beat, beat * 0.8, 'triangle', 0.16); this.note(N[b], next + i * 2 * beat + beat, beat * 0.5, 'triangle', 0.08); });
+        next += loopLen;
+      }
+      this.musicTimer = setTimeout(schedule, 500);
+    };
+    schedule();
+  }
+  stopMusic() { this.musicOn = false; clearTimeout(this.musicTimer); }
+  note(freq, t, dur, type, vol) {
+    const c = this.ctx;
+    const o = c.createOscillator(); o.type = type; o.frequency.value = freq;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.setValueAtTime(vol * 0.8, t + dur * 0.6); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(f); f.connect(g); g.connect(this.music);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+}

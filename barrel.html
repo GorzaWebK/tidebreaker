@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Barrel</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#cfe8f2;font-family:sans-serif}
+#tip{position:fixed;left:50%;top:70%;transform:translateX(-50%);color:#fff;font:700 26px 'Barlow Condensed',sans-serif;text-shadow:0 2px 4px #000;background:rgba(10,20,30,.55);padding:6px 16px;border-radius:10px}
+#tip kbd{background:#fff7e6;color:#3b2414;border-radius:5px;padding:0 7px;border-bottom:3px solid #8a5a2b;text-shadow:none}
+#inv{position:fixed;right:20px;bottom:20px;color:#fff;font:700 24px sans-serif;background:rgba(10,20,30,.55);padding:8px 14px;border-radius:10px}</style></head>
+<body><div id="tip">Press <kbd>G</kbd> to grab planks (2 at a time)</div><div id="inv">Planks carried: 2 / 4</div>
+<script type="module">
+import * as THREE from 'three';
+import { plankTexture } from '/src/render/textures.js';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true;
+document.body.prepend(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#2a1a10'); s.fog = new THREE.Fog('#2a1a10', 6, 16);
+const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 100); cam.position.set(1.6, 1.7, 2.6); cam.lookAt(0, 0.6, 0);
+s.add(new THREE.HemisphereLight(0xffe8c0, 0x3a2414, 0.9));
+const lamp = new THREE.PointLight(0xffc870, 30, 10, 1.5); lamp.position.set(-0.8, 2.2, 0.6); lamp.castShadow = true; s.add(lamp);
+const tex = plankTexture(); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+// below-deck floor and walls
+const floorT = tex.clone(); floorT.repeat.set(10, 10); floorT.needsUpdate = true;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshLambertMaterial({ map: floorT, color: 0xb08050 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+const wallT = tex.clone(); wallT.repeat.set(10, 3); wallT.needsUpdate = true;
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(10, 3), new THREE.MeshLambertMaterial({ map: wallT, color: 0x7a4b2a })); wall.position.set(0, 1.5, -1.2); s.add(wall);
+const beamM = new THREE.MeshLambertMaterial({ color: 0x4a2e1a, flatShading: true });
+for (const x of [-2.2, 0, 2.2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 6), beamM); b.position.set(x, 2.6, 1); s.add(b); }
+// the plank barrel
+const wood = new THREE.MeshLambertMaterial({ color: 0x9a6a3c, flatShading: true });
+const iron = new THREE.MeshLambertMaterial({ color: 0x2b2d31, flatShading: true });
+const barrel = new THREE.Group();
+const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 12, 1, true), wood); body.position.y = 0.5;
+const bulge = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.5, 12, 1, true), wood); bulge.position.y = 0.5;
+const inside = new THREE.Mesh(new THREE.CircleGeometry(0.41, 12), new THREE.MeshLambertMaterial({ color: 0x3a2414 })); inside.rotation.x = -Math.PI / 2; inside.position.y = 0.75;
+barrel.add(body, bulge, inside);
+for (const y of [0.15, 0.85]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.035, 5, 14), iron); h.rotation.x = Math.PI / 2; h.position.y = y; barrel.add(h); }
+for (const y of [0.38, 0.62]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.465, 0.035, 5, 14), iron); h.rotation.x = Math.PI / 2; h.position.y = y; barrel.add(h); }
+// planks sticking out
+const plankM = new THREE.MeshLambertMaterial({ map: tex, color: 0xc79a63 });
+for (let i = 0; i < 7; i++) {
+  const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.1, 0.06), plankM);
+  const a = i / 7 * Math.PI * 2;
+  p.position.set(Math.cos(a) * 0.2, 1.05, Math.sin(a) * 0.2); p.rotation.set(Math.sin(a) * 0.25, a, Math.cos(a) * 0.25);
+  p.castShadow = true; barrel.add(p);
+}
+// painted sign: a plank symbol in a white circle
+const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill(); x.fillStyle = '#7a4a1a'; x.fillRect(14, 22, 36, 8); x.fillRect(14, 34, 36, 8);
+const sign = new THREE.Mesh(new THREE.CircleGeometry(0.17, 16), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) }));
+sign.position.set(0.25, 0.5, 0.39); sign.rotation.y = 0.55; barrel.add(sign);
+barrel.traverse(o => { if (o.isMesh) o.castShadow = true; });
+s.add(barrel);
+// second barrel + spare planks on the floor
+const b2 = barrel.clone(); b2.position.set(-1.1, 0, -0.4); s.add(b2);
+for (let i = 0; i < 4; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.2), plankM); p.position.set(0.9, 0.03 + i * 0.065, -0.5 + (i % 2) * 0.05); p.rotation.y = 0.3 + i * 0.05; p.castShadow = true; s.add(p); }
+// glow ring to show you can use it
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.7, 32), new THREE.MeshBasicMaterial({ color: 0x7dff8a, transparent: true, opacity: 0.8 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; s.add(ring);
+// lantern
+const lan = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.3, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a })); lan.position.copy(lamp.position); s.add(lan);
+let f = 0; (function loop() { r.render(s, cam); window.__frames = ++f; requestAnimationFrame(loop); })();
+</script></body></html>

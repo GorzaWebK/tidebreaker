@@ -1,0 +1,184 @@
+// Smoke, splashes, flashes, flying planks, cannonballs and glitter.
+import * as THREE from 'three';
+import { HULL, DECK, RAIL, TRIM, STAIR } from '../shipgrid.js';
+import { CANNON_SPEED, GRAVITY_BALL } from '../config.js';
+import { waveHeight } from '../waves.js';
+
+const DEBRIS_COL = { [HULL]: '#6a4127', [DECK]: '#c0905a', [RAIL]: '#7c4a28', [STAIR]: '#a87a48' };
+
+export class Fx {
+  constructor(scene, palette) {
+    this.scene = scene;
+    this.palette = palette;
+    // pooled puffs: each has its own material so it can fade
+    this.puffs = [];
+    const geo = new THREE.IcosahedronGeometry(1, 0);
+    for (let n = 0; n < 260; n++) {
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, flatShading: true }));
+      m.visible = false;
+      scene.add(m);
+      this.puffs.push({ m, life: 0, max: 1, vel: new THREE.Vector3(), grow: 1, base: 0.3, fade: 1, grav: 0 });
+    }
+    this.puffN = 0;
+    // glitter for knocked-out pirates
+    const gg = new THREE.TetrahedronGeometry(0.09, 0);
+    this.glitter = new THREE.InstancedMesh(gg, new THREE.MeshBasicMaterial({ color: 0xffffff }), 600);
+    this.glitter.count = 0;
+    this.glitter.frustumCulled = false;
+    scene.add(this.glitter);
+    this.gl = [];
+    // cannonballs
+    this.balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshLambertMaterial({ color: 0x1d1d22 }), 80);
+    this.balls.frustumCulled = false;
+    scene.add(this.balls);
+    // flying planks
+    this.debris = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshLambertMaterial({ color: 0xffffff }), 400);
+    this.debris.frustumCulled = false; this.debris.castShadow = true;
+    scene.add(this.debris);
+    // flash light
+    this.flash = new THREE.PointLight(0xffb057, 0, 18, 2);
+    scene.add(this.flash);
+    this.flashT = 0;
+    // aim guide: dots along the arc and a ring where it lands
+    this.guideDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.85, depthWrite: false }), 60);
+    this.guideDots.frustumCulled = false; this.guideDots.count = 0;
+    scene.add(this.guideDots);
+    this.guideRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 28), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+    this.guideRing.visible = false;
+    scene.add(this.guideRing);
+    // repair highlight box
+    this.repairBox = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.52), new THREE.MeshBasicMaterial({ color: 0x7dff8a, wireframe: true, transparent: true, opacity: 0.9 }));
+    this.repairBox.visible = false;
+    scene.add(this.repairBox);
+    this.m = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+    this.e = new THREE.Euler();
+    this.col = new THREE.Color();
+  }
+
+  puff(pos, { color = 0xffffff, size = 0.4, grow = 2.5, life = 1.6, vel = null, opacity = 0.85, grav = -0.6 } = {}) {
+    const p = this.puffs[this.puffN = (this.puffN + 1) % this.puffs.length];
+    p.m.position.copy(pos);
+    p.m.material.color.set(color);
+    p.m.material.opacity = opacity;
+    p.m.visible = true;
+    p.m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+    p.life = 0; p.max = life * (0.8 + Math.random() * 0.4); p.base = size; p.grow = grow; p.fade = opacity; p.grav = grav;
+    if (vel) p.vel.copy(vel); else p.vel.set((Math.random() - 0.5) * 0.6, 0.4 + Math.random() * 0.4, (Math.random() - 0.5) * 0.6);
+    p.m.scale.setScalar(size);
+  }
+
+  muzzle(pos, dir) {
+    for (let n = 0; n < 9; n++) {
+      const v = dir.clone().multiplyScalar(2 + Math.random() * 5).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random(), (Math.random() - 0.5) * 1.5));
+      this.puff(pos.clone().addScaledVector(dir, n * 0.15), { size: 0.35 + Math.random() * 0.3, grow: 3, life: 2.2, vel: v, color: n < 2 ? 0xfff0c0 : 0xf2f2f2, grav: -0.3 });
+    }
+    this.puff(pos, { size: 0.5, grow: 1.5, life: 0.15, color: 0xffc04a, opacity: 1, vel: new THREE.Vector3() });
+    this.flash.position.copy(pos);
+    this.flash.intensity = 60; this.flashT = 0.12;
+  }
+
+  splash(pos, big) {
+    const n = big ? 14 : 4;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random();
+      const v = new THREE.Vector3(Math.cos(a) * r * 2, (big ? 5 : 2.5) + Math.random() * 4, Math.sin(a) * r * 2);
+      this.puff(pos.clone().add(new THREE.Vector3(Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3)), { size: big ? 0.28 : 0.16, grow: 0.8, life: 1.1, vel: v, color: i % 3 ? 0xffffff : 0xbfe8f5, grav: 11, opacity: 0.95 });
+    }
+    if (big) for (let i = 0; i < 6; i++) this.puff(pos, { size: 0.5, grow: 2.2, life: 1.4, color: 0xf4fbff, opacity: 0.6, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 0.3, (Math.random() - 0.5) * 3), grav: 0 });
+  }
+
+  impact(pos) {
+    for (let i = 0; i < 8; i++) this.puff(pos, { size: 0.35, grow: 2.6, life: 1.5, color: i < 3 ? 0x9a8a78 : 0xd8d2c8, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4) });
+    this.puff(pos, { size: 0.6, grow: 1.8, life: 0.18, color: 0xffb14a, opacity: 1, vel: new THREE.Vector3() });
+    this.flash.position.copy(pos); this.flash.intensity = 40; this.flashT = 0.1;
+  }
+
+  dust(pos) {
+    this.puff(pos, { size: 0.12, grow: 1.4, life: 0.6, color: 0xe9d8b8, opacity: 0.8, vel: new THREE.Vector3((Math.random() - 0.5), 0.8, (Math.random() - 0.5)) });
+  }
+
+  glitterBurst(pos, team) {
+    const cols = [this.palette[team].getHex(), 0xffd34d, 0xffffff, 0xff7ad9, 0x7dfcff];
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = 2 + Math.random() * 4;
+      const r = Math.sqrt(1 - u * u);
+      this.gl.push({ p: pos.clone(), v: new THREE.Vector3(Math.cos(a) * r * s, Math.abs(u) * s + 2, Math.sin(a) * r * s), life: 1.6 + Math.random(), c: cols[i % cols.length], rot: Math.random() * 6 });
+    }
+    if (this.gl.length > 600) this.gl.splice(0, this.gl.length - 600);
+    for (let i = 0; i < 5; i++) this.puff(pos, { size: 0.3, grow: 2, life: 0.9, color: 0xffffff, opacity: 0.7 });
+  }
+
+  // draw where the cannonball would go
+  showGuide(muzzle, dir, t) {
+    const p = muzzle.clone(), v = dir.clone().multiplyScalar(CANNON_SPEED);
+    let n = 0;
+    const dt = 0.035;
+    for (let s = 0; s < 200 && n < 60; s++) {
+      v.y -= GRAVITY_BALL * dt;
+      p.addScaledVector(v, dt);
+      if (s % 2 === 0) { this.m.makeTranslation(p.x, p.y, p.z); this.guideDots.setMatrixAt(n++, this.m); }
+      if (p.y < waveHeight(p.x, p.z, t)) break;
+    }
+    this.guideDots.count = n;
+    this.guideDots.instanceMatrix.needsUpdate = true;
+    this.guideRing.visible = true;
+    this.guideRing.position.set(p.x, Math.max(p.y, waveHeight(p.x, p.z, t)) + 0.05, p.z);
+    this.guideRing.rotation.x = -Math.PI / 2;
+  }
+  hideGuide() { this.guideDots.count = 0; this.guideRing.visible = false; }
+
+  update(dt, match) {
+    for (const p of this.puffs) {
+      if (!p.m.visible) continue;
+      p.life += dt;
+      if (p.life >= p.max) { p.m.visible = false; continue; }
+      const k = p.life / p.max;
+      p.vel.y -= p.grav * dt;
+      p.vel.multiplyScalar(Math.pow(0.5, dt));
+      p.m.position.addScaledVector(p.vel, dt);
+      p.m.scale.setScalar(p.base * (1 + p.grow * Math.sqrt(k)));
+      p.m.material.opacity = p.fade * (1 - k * k);
+    }
+    if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.intensity = 0; }
+
+    // glitter
+    let g = 0;
+    for (let i = this.gl.length - 1; i >= 0; i--) {
+      const q = this.gl[i];
+      q.life -= dt;
+      if (q.life <= 0) { this.gl.splice(i, 1); continue; }
+      q.v.y -= 6 * dt; q.v.multiplyScalar(Math.pow(0.4, dt));
+      q.p.addScaledVector(q.v, dt); q.rot += dt * 8;
+      this.e.set(q.rot, q.rot * 0.7, 0);
+      this.m.makeRotationFromEuler(this.e).setPosition(q.p);
+      this.glitter.setMatrixAt(g, this.m);
+      this.glitter.setColorAt(g, this.col.set(q.c));
+      g++;
+    }
+    this.glitter.count = g;
+    this.glitter.instanceMatrix.needsUpdate = true;
+    if (this.glitter.instanceColor) this.glitter.instanceColor.needsUpdate = true;
+
+    // cannonballs with a little smoke trail
+    match.balls.forEach((b, i) => {
+      this.m.makeTranslation(b.pos.x, b.pos.y, b.pos.z);
+      this.balls.setMatrixAt(i, this.m);
+      if (b.under < 0 && Math.random() < dt * 30) this.puff(b.pos, { size: 0.12, grow: 1.6, life: 0.6, color: 0xdedede, opacity: 0.5, vel: new THREE.Vector3(0, 0.2, 0), grav: 0 });
+    });
+    this.balls.count = match.balls.length;
+    this.balls.instanceMatrix.needsUpdate = true;
+
+    // planks
+    match.debris.forEach((d, i) => {
+      this.e.set(d.rot.x, d.rot.y, d.rot.z);
+      this.m.makeRotationFromEuler(this.e).setPosition(d.pos);
+      if (d.life < 1) this.m.scale(new THREE.Vector3(d.life, d.life, d.life));
+      this.debris.setMatrixAt(i, this.m);
+      this.debris.setColorAt(i, d.type === TRIM ? this.palette[d.team] : this.col.set(DEBRIS_COL[d.type] || '#6a4127'));
+    });
+    this.debris.count = match.debris.length;
+    this.debris.instanceMatrix.needsUpdate = true;
+    if (this.debris.instanceColor) this.debris.instanceColor.needsUpdate = true;
+  }
+}
