@@ -1,0 +1,64 @@
+# Tidebreaker plan
+
+The agreed design, from the brainstorm on 29 November 2026.
+
+## Done in the first build
+- More detail in the same low-poly style: plank textures, rigging, crow's nests, barrels, crates, a wheel, anchors, lanterns and flags
+- A deep blue sea you can see into, which no longer fades into the sky
+- Block-built ships that break apart, bots, cannons, effects and sound
+
+## Matches
+- Every ship for itself
+- The host picks **2, 4 or 6 ships**:
+
+| Ships | Players per ship | Cannons per ship | Player cannons per ship |
+|---|---|---|---|
+| 2 | 6 | 4 | 1 |
+| 4 | 3 | 2 | 1 |
+| 6 | 2 | 1 | 1 |
+
+- Bots fill any empty spots
+- Online play: private games you join with a code, and public games anyone can join
+- Time limit: **10 minutes**. When it runs out, the least-damaged ship wins
+
+## Ships
+- Ships never move
+- Ships **sit on top of the water** with a **flat bottom**. Nothing is below the waterline, so there's no flooding or sinking
+- **Touching the water knocks you out**
+- **Ship health** is the share of blocks still standing, shown as a bar
+- A ship at **10% health or less** is out straight away
+- A below-deck area (above the waterline) with **plank barrels**: grab 2 planks at a time, carry up to 4
+- You place planks **wherever you like, with no snapping**. They only patch the ship
+- A **crow's nest** to climb as a sniper perch. It can be shot down
+- **Four respawn platforms** on each ship. Respawning takes **3 seconds**
+- Once all four platforms are gone, players who die are out
+- A ship is out when its whole crew is out, or when its health hits 10%
+
+## Cannons
+- **Unlimited cannonballs**, with a **7-second reload**
+- **One player cannon** per ship. It fires a player across, with a **20-second cooldown**. Miss and you land in the sea
+- Anyone can use any ship's player cannon. To get home, you use the enemy's one
+
+## Powder keg
+- **One keg per ship for the whole match**
+- Fire it across with the player cannon and light it. It has a **5-second fuse** and does huge damage
+- Enemies defuse it by **standing still next to it and holding a key for 1 second**
+- A defused keg can be picked up by anyone and sent back across
+- When a keg is lit on your ship, the **edge of your screen flashes red**
+
+## Breakable gear (stays broken)
+- Cannons, plank barrels, the weapon rack, the player cannon, respawn platforms, the crow's nest and the keg all break from cannon shots and explosions
+- Broken gear can't be repaired
+
+## Weapons
+- Primary: **blunderbuss** (short, wide spread) or **musket** (long range), swapped at the **weapon rack**
+- Secondary: everyone has a **flintlock pistol**
+- When someone is hit, chunky **red pixels** burst off them. No detailed blood
+
+## Still to build
+- Controls, menus and HUD
+- Bots that use guns, the player cannon, the keg and planks
+- Online lobby
+
+## Dropped
+- Capture the flag, sudden death, island defence, a separate raid mode, a cannonball limit, flooding and sinking
