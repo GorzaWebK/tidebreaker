@@ -1,0 +1,66 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker loading</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0c3550}
+#bg{position:fixed;inset:0;filter:saturate(1.05) brightness(0.8)}
+#bg canvas{display:block}
+.shade{position:fixed;inset:0;background:radial-gradient(ellipse at center, rgba(4,25,40,0) 30%, rgba(4,25,40,0.75) 100%), linear-gradient(180deg, rgba(4,25,40,0.35), rgba(4,25,40,0) 30%, rgba(4,25,40,0) 55%, rgba(4,25,40,0.85))}
+.wrap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:6vh 16px 7vh;font-family:'Barlow Condensed',sans-serif;color:#fff7e6;text-shadow:0 2px 6px rgba(0,0,0,.6)}
+.logo{font-family:'Pirata One',serif;font-size:clamp(70px,11vw,150px);line-height:.9;color:#f2bf45;text-shadow:0 5px 0 #7a4a12,0 10px 24px rgba(0,0,0,.55);letter-spacing:2px;margin:0}
+.sub{font-size:24px;margin-top:6px;text-align:center}
+.bottom{width:min(720px,100%);display:flex;flex-direction:column;align-items:center;gap:14px}
+.tipcard{display:flex;gap:16px;align-items:center;background:linear-gradient(#f5e6c6,#e8d3a8);color:#3b2414;text-shadow:none;border:3px solid #8a5a2b;border-radius:14px;padding:12px 18px;box-shadow:0 8px 24px rgba(0,0,0,.45);width:100%}
+.tipcard .t{font-family:'Pirata One',serif;font-size:30px;color:#7a3d10;white-space:nowrap}
+.tipcard p{margin:0;font-size:21px;line-height:1.25}
+.tipcard kbd{background:#fff7e6;border:1px solid #8a5a2b;border-bottom-width:3px;border-radius:5px;padding:0 6px;font-weight:700;font-family:inherit}
+.barrow{display:flex;align-items:center;gap:14px;width:100%}
+.wheel{width:54px;height:54px;animation:spin 2.4s linear infinite;flex:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5))}
+@keyframes spin{to{transform:rotate(360deg)}}
+.bar{flex:1;height:26px;border-radius:13px;background:#3b2414;border:3px solid #a8763f;overflow:hidden;position:relative;box-shadow:inset 0 3px 6px rgba(0,0,0,.6)}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:68%;background:repeating-linear-gradient(-45deg,#f6c94e 0 14px,#d99a1e 14px 28px);box-shadow:inset 0 -3px 0 rgba(0,0,0,.2)}
+.bar b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:17px;color:#fff7e6;letter-spacing:.5px}
+.status{font-size:19px;opacity:.9}
+.corner{position:fixed;left:18px;bottom:16px;font-size:16px;opacity:.7;font-family:'Barlow Condensed',sans-serif;color:#fff}
+.mode{position:fixed;right:18px;top:16px;font-family:'Barlow Condensed',sans-serif;color:#fff7e6;background:rgba(10,20,30,.55);border-radius:10px;padding:8px 14px;font-size:19px;text-align:right}
+.mode b{color:#f2bf45}
+</style></head><body>
+<div id="bg"></div><div class="shade"></div>
+<div class="mode">Public game · <b>4 ships</b><br>3 pirates per ship · bots fill the gaps</div>
+<div class="wrap">
+  <div style="text-align:center"><h1 class="logo">Tidebreaker</h1><div class="sub">Smash their ship. Patch your own. Don't touch the water.</div></div>
+  <div class="bottom">
+    <div class="tipcard"><span class="t">Tip</span><p>A lit powder keg can be defused. Stand still right next to it and hold <kbd>F</kbd> for one second. Moving cancels it!</p></div>
+    <div class="barrow">
+      <svg class="wheel" viewBox="-50 -50 100 100"><g fill="none" stroke="#c79a63" stroke-width="7" stroke-linecap="round">
+        <circle r="30"/><circle r="9" fill="#7c4a28"/>
+        <g id="sp"><line x1="0" y1="-12" x2="0" y2="-46"/></g>
+        <use href="#sp" transform="rotate(45)"/><use href="#sp" transform="rotate(90)"/><use href="#sp" transform="rotate(135)"/>
+        <use href="#sp" transform="rotate(180)"/><use href="#sp" transform="rotate(225)"/><use href="#sp" transform="rotate(270)"/><use href="#sp" transform="rotate(315)"/>
+      </g><circle r="30" fill="none" stroke="#5a3720" stroke-width="2"/></svg>
+      <div class="bar"><i></i><b>68%</b></div>
+    </div>
+    <div class="status">Hoisting the sails…</div>
+  </div>
+</div>
+<div class="corner">v0.1 · Brain Break Lab</div>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { Match } from '/src/sim.js';
+import { createScene } from '/src/render/scene.js';
+import { ShipView, TEAM_COLOR } from '/src/render/shipview.js';
+import { PiratesView } from '/src/render/piratesview.js';
+document.body.style.background = '#0c3550';
+const m = new Match({ spectate: true });
+const S = createScene('high');
+document.getElementById('bg').appendChild(S.renderer.domElement);
+const views = [new ShipView(S.scene, m.ships.blue, TEAM_COLOR), new ShipView(S.scene, m.ships.red, TEAM_COLOR)];
+let f = 0;
+(function loop() {
+  m.t += 1/60; for (const s of Object.values(m.ships)) s.updateTransform(m.t);
+  views.forEach(v => v.update(m.t));
+  const a = 0.6 + m.t * 0.03;
+  S.camera.position.set(Math.cos(a) * 34, 6, Math.sin(a) * 34 - 4); S.camera.lookAt(0, 3, 0);
+  S.update(m.t, new THREE.Vector3()); S.renderer.render(S.scene, S.camera);
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>
