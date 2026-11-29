@@ -55,6 +55,11 @@ The agreed design, from the brainstorm on 29 November 2026.
 - Secondary: everyone has a **flintlock pistol**
 - When someone is hit, chunky **red pixels** burst off them. No detailed blood
 
+## Accounts and doubloons
+- Progress is saved in an account, like the other Brain Break Lab games, which use a downloadable account code
+- You earn **doubloons** for wins, knockouts, damage done to enemy ships, and planks repaired
+- Spend doubloons on **cosmetics** only (no gameplay advantage)
+
 ## Still to build
 - Controls, menus and HUD
 - Bots that use guns, the player cannon, the keg and planks
