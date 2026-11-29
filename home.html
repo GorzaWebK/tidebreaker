@@ -1,0 +1,93 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker home</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0c3550}
+#bg{position:fixed;inset:0}#bg canvas{display:block}
+.shade{position:fixed;inset:0;background:linear-gradient(90deg, rgba(4,25,40,.82) 0%, rgba(4,25,40,.45) 36%, rgba(4,25,40,0) 60%), linear-gradient(0deg, rgba(4,25,40,.6), rgba(4,25,40,0) 30%)}
+.ui{position:fixed;inset:0;font-family:'Barlow Condensed',sans-serif;color:#fff7e6;text-shadow:0 2px 6px rgba(0,0,0,.55)}
+.left{position:absolute;left:5vw;top:7vh;width:min(460px,90vw);display:flex;flex-direction:column;gap:12px}
+.logo{font-family:'Pirata One',serif;font-size:clamp(70px,8.5vw,128px);line-height:.85;color:#f2bf45;text-shadow:0 5px 0 #7a4a12,0 10px 24px rgba(0,0,0,.55);margin:0 0 6px;letter-spacing:1px}
+.btn{display:flex;align-items:center;gap:14px;background:linear-gradient(#7a4b26,#5a3519);border:2px solid #a8763f;border-radius:12px;padding:10px 16px;font-size:24px;font-weight:700;color:#fff7e6;box-shadow:0 4px 0 #3b2414,0 8px 16px rgba(0,0,0,.35)}
+.btn small{display:block;font-size:16px;font-weight:500;opacity:.8}
+.btn .ic{width:34px;text-align:center;font-size:26px}
+.btn.play{background:linear-gradient(#f6c94e,#d99a1e);color:#3b1f08;border-color:#fff1b0;text-shadow:none;font-size:34px;padding:14px 18px;box-shadow:0 5px 0 #8a5a12,0 10px 20px rgba(0,0,0,.4)}
+.btn.play small{color:#5a3519}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2 .btn{font-size:21px;padding:9px 12px}
+.join{display:flex;gap:8px}
+.join input{flex:1;font:inherit;font-size:22px;font-weight:700;letter-spacing:4px;text-transform:uppercase;padding:8px 12px;border-radius:10px;border:2px solid #a8763f;background:#f6e8cb;color:#3b2414}
+.join .btn{padding:8px 14px;font-size:21px}
+.small{display:flex;gap:10px}.small .btn{flex:1;justify-content:center;font-size:19px;padding:7px 10px}
+.top{position:absolute;right:22px;top:18px;display:flex;gap:10px;align-items:center}
+.pill{background:rgba(10,20,30,.62);border-radius:12px;padding:8px 14px;font-size:21px;font-weight:700;display:flex;align-items:center;gap:8px}
+.coin{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#d99a1e 60%,#8a5a12);box-shadow:0 0 0 2px #7a4a12}
+.avatar{width:30px;height:30px;border-radius:8px;background:#2f6fe0;display:flex;align-items:center;justify-content:center;font-size:18px}
+.rec{position:absolute;right:4vw;bottom:6vh;width:300px;background:linear-gradient(#f5e6c6,#e8d3a8);color:#3b2414;text-shadow:none;border:3px solid #8a5a2b;border-radius:14px;padding:12px 16px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.rec h3{font-family:'Pirata One',serif;font-weight:400;font-size:30px;margin:0;color:#7a3d10}
+.rec p{margin:4px 0;font-size:18px}
+.rec .stats{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:17px;margin-top:6px}
+.rec .stats b{color:#7a3d10}
+.name{position:absolute;left:62%;top:26%;transform:translateX(-50%);text-align:center}
+.name .n{font-size:28px;font-weight:700;background:rgba(10,20,30,.6);padding:4px 14px;border-radius:10px}
+.name .e{font-size:17px;margin-top:6px;opacity:.9}
+.foot{position:absolute;left:5vw;bottom:14px;font-size:15px;opacity:.7}
+</style></head><body>
+<div id="bg"></div><div class="shade"></div>
+<div class="ui">
+  <div class="left">
+    <h1 class="logo">Tidebreaker</h1>
+    <div class="btn play"><span class="ic">⚓</span><div>Quick play<small>Join a public game, bots fill the gaps</small></div></div>
+    <div class="row2">
+      <div class="btn"><span class="ic">🏴</span><div>Create game<small>2, 4 or 6 ships</small></div></div>
+      <div class="btn"><span class="ic">🤖</span><div>Practice<small>You vs bots</small></div></div>
+    </div>
+    <div class="join"><input value="" placeholder="CODE" maxlength="5"><div class="btn">Join with code</div></div>
+    <div class="row2">
+      <div class="btn"><span class="ic">🎩</span><div>Shop<small>Hats, outfits, pets</small></div></div>
+      <div class="btn"><span class="ic">📜</span><div>Account<small>Save or load your code</small></div></div>
+    </div>
+    <div class="small"><div class="btn">How to play</div><div class="btn">Settings</div></div>
+  </div>
+  <div class="top"><div class="pill"><span class="coin"></span>1,240</div><div class="pill"><span class="avatar">🦜</span>Captain Saltbeard</div></div>
+  <div class="name"><div class="n">Captain Saltbeard</div><div class="e">Tricorn hat · Navy coat · Parrot</div></div>
+  <div class="rec"><h3>Your record</h3>
+    <div class="stats"><span>Wins</span><b>23</b><span>Knockouts</span><b>187</b><span>Planks patched</span><b>412</b><span>Kegs blown</span><b>9</b></div>
+    <p style="margin-top:8px">Win a match: <b>+100</b> doubloons</p></div>
+  <div class="foot">v0.1 · Brain Break Lab · Your progress saves to an account code. Don't use your real name.</div>
+</div>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { Match } from '/src/sim.js';
+import { createScene } from '/src/render/scene.js';
+import { ShipView, TEAM_COLOR } from '/src/render/shipview.js';
+import { PiratesView } from '/src/render/piratesview.js';
+const m = new Match({ spectate: true });
+const S = createScene('high');
+document.getElementById('bg').appendChild(S.renderer.domElement);
+const views = [new ShipView(S.scene, m.ships.blue, TEAM_COLOR), new ShipView(S.scene, m.ships.red, TEAM_COLOR)];
+// one pirate standing on the blue quarterdeck as the "you" preview, with a parrot
+const pv = new PiratesView(S.scene, m, TEAM_COLOR);
+const me = m.pirates[0]; me.alive = true; me.pos.set(-3.9, 3.51, 0.3); me.yaw = -2.95;
+pv.views.forEach((v, i) => { if (i) v.g.visible = false; v.tag.visible = false; });
+const parrot = new THREE.Group();
+const pm = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.14), pm(0x2fbf4a)); body.position.y = 0.1;
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), pm(0xe23b2f)); head.position.set(0, 0.25, 0.03);
+const beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.07, 4), pm(0xffc23a)); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.24, 0.11);
+const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.04), pm(0x2f6fe0)); tail.position.set(0, -0.05, -0.08); tail.rotation.x = 0.5;
+parrot.add(body, head, beak, tail); parrot.position.set(0.3, 1.43, 0);
+pv.views[0].body.add(parrot);
+let f = 0;
+(function loop() {
+  m.t += 1/60; for (const s of Object.values(m.ships)) s.updateTransform(m.t);
+  views.forEach(v => v.update(m.t));
+  pv.update(m.t, -1, S.camera.position);
+  pv.views[0].tag.visible = false;
+  for (let i = 1; i < pv.views.length; i++) pv.views[i].g.visible = false;
+  const s = m.ships.blue;
+  S.camera.position.copy(s.toWorld(new THREE.Vector3(-4.6, 5.4, -3.6)));
+  S.camera.lookAt(s.toWorld(new THREE.Vector3(-1.8, 4.6, 1.6)));
+  S.update(m.t, new THREE.Vector3()); S.renderer.render(S.scene, S.camera);
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>
