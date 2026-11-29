@@ -60,7 +60,7 @@ The agreed design, from the brainstorm on 29 November 2026.
 - Progress is saved in an account, like the other Brain Break Lab games, which use a downloadable account code
 - You earn **doubloons** for wins, knockouts, damage done to enemy ships, and planks repaired
 - Spend doubloons on **cosmetics** only (no gameplay advantage)
-- Cosmetics are **personal only**, never for the shared ship (no sails, flags or hull skins), so crewmates never clash. For example: hats, outfits, beards and eyepatches, a shoulder pet, and gun skins
+- Cosmetics are **personal only**, never for the shared ship (no sails, flags or hull skins), so crewmates never clash. The shop has: hats, outfits, beards and eyepatches, a parrot or monkey on your shoulder, and gun skins
 
 ## Still to build
 - Controls, menus and HUD
