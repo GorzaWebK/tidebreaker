@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as C from '../config.js';
 import { HULL, DECK, RAIL, TRIM, STAIR, FLOOR } from '../shipgrid.js';
-import { plankTexture, sailTexture, flagTexture } from './textures.js';
+import { plankTexture, sailTexture, flagTexture, crackTexture } from './textures.js';
 import * as I from './items.js';
 
 const { CELL, DECK_J } = C;
@@ -13,7 +13,7 @@ const BASE = {
   [STAIR]: new THREE.Color('#a87a48'), [FLOOR]: new THREE.Color('#8a6040'),
 };
 const GOLD = new THREE.Color('#d9a632'), PORT = new THREE.Color('#2a1a10'), WINDOW = new THREE.Color('#ffd98a');
-let plankTex = null, sailTex = null;
+let plankTex = null, sailTex = null, crackTex = null;
 
 export class ShipView {
   constructor(scene, ship, color) {
@@ -26,7 +26,21 @@ export class ShipView {
     sailTex = sailTex || sailTexture();
 
     // ---- blocks ----
-    this.blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(CELL, CELL, CELL), new THREE.MeshLambertMaterial({ map: plankTex }), g.cells.length);
+    crackTex = crackTex || crackTexture();
+    const blockGeo = new THREE.BoxGeometry(CELL, CELL, CELL);
+    this.damage = new Float32Array(g.cells.length);
+    blockGeo.setAttribute('aDamage', new THREE.InstancedBufferAttribute(this.damage, 1));
+    const blockMat = new THREE.MeshLambertMaterial({ map: plankTex });
+    // blocks crack as they get close to breaking (no health bars)
+    blockMat.onBeforeCompile = sh => {
+      sh.uniforms.crackMap = { value: crackTex };
+      sh.vertexShader = 'attribute float aDamage;\nvarying float vDamage;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDamage = aDamage;');
+      sh.fragmentShader = 'uniform sampler2D crackMap;\nvarying float vDamage;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        vec4 ck = texture2D(crackMap, vMapUv);
+        float crack = step(0.45, vDamage) * ck.r + step(0.7, vDamage) * ck.g;
+        diffuseColor.rgb *= (1.0 - 0.18 * vDamage) * (1.0 - 0.8 * clamp(crack, 0.0, 1.0));`);
+    };
+    this.blocks = new THREE.InstancedMesh(blockGeo, blockMat, g.cells.length);
     this.blocks.castShadow = true; this.blocks.receiveShadow = true;
     this.group.add(this.blocks);
     this.baseColors = g.cells.map(n => {
@@ -210,12 +224,12 @@ export class ShipView {
         const [i, j, k] = g.ijk(n);
         g.center(i, j, k, v);
         this.blocks.setMatrixAt(slot, mtx.makeTranslation(v.x, v.y, v.z));
-        col.copy(this.baseColors[slot]);
-        if (hp < g.maxHp(n)) col.multiplyScalar(0.5);
-        this.blocks.setColorAt(slot, col);
+        this.blocks.setColorAt(slot, col.copy(this.baseColors[slot]));
+        this.damage[slot] = 1 - hp / g.maxHp(n);
       });
       this.blocks.instanceMatrix.needsUpdate = true;
       if (this.blocks.instanceColor) this.blocks.instanceColor.needsUpdate = true;
+      this.blocks.geometry.attributes.aDamage.needsUpdate = true;
       for (const d of this.decor) d.obj.visible = g.hp[d.n] > 0;
     }
     if (force || this.ship.plankVersion !== this.plankVersion) {

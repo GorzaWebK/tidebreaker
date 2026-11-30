@@ -112,7 +112,7 @@ export class BotDirector {
     for (const p of m.pirates) {
       if (!p.isBot) continue;
       const inp = p.input;
-      inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.use = inp.alt = inp.place = false;
+      inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.use = inp.alt = inp.place = inp.aim = false;
       if (!p.alive || m.state !== 'play' || p.flying) { if (p.brain) p.brain.path = null; continue; }
       const br = p.brain || (p.brain = new Brain());
       br.useCool -= dt;
@@ -495,6 +495,7 @@ export class BotDirector {
     // pick the right gun for the range
     const want = dist < 12 && p.primary === 'blunderbuss' ? 1 : dist > 16 && p.primary === 'musket' ? 1 : p.primary === 'blunderbuss' && dist >= 12 ? 2 : 1;
     if ((want === 1) !== (p.slot === 'primary')) p.input.slot = want;
+    p.input.aim = dist > 10;
     const dl = p.ship.dirToLocal(V().subVectors(qw, eye).normalize());
     const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1));
     this.face(p, yaw, dt, 7);

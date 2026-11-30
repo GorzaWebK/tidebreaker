@@ -245,7 +245,8 @@ addEventListener('wheel', e => { if (game && game.local && locked) game.local.in
 addEventListener('mousemove', e => {
   if (!game || !locked || !game.local) return;
   const p = game.local;
-  const k = 0.0022 * settings.sens * (p.manning || p.inPC ? 0.55 : 1);
+  const zoomK = p.input.aim ? (C.GUNS[p.gun()].zoom / settings.fov) : 1;
+  const k = 0.0022 * settings.sens * (p.manning || p.inPC ? 0.55 : 1) * zoomK;
   p.input.dyaw -= e.movementX * k;
   p.input.dpitch -= e.movementY * k * (settings.invert ? -1 : 1);
 });
@@ -326,7 +327,7 @@ class Game {
     this.vm = new THREE.Group(); W.camera.add(this.vm);
     this.vmGuns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
     for (const k in this.vmGuns) { const g = this.vmGuns[k]; g.position.set(0.24, -0.25, -0.55); g.scale.setScalar(0.75); g.visible = false; this.vm.add(g); }
-    this.vmGuns.flintlock.scale.setScalar(1.1);
+    this.vmGuns.flintlock.scale.setScalar(0.85);
     this.vmKeg = I.powderKeg(); this.vmKeg.position.set(0, -0.85, -0.8); this.vmKeg.scale.setScalar(0.8); this.vmKeg.visible = false; this.vm.add(this.vmKeg);
     this.vmPlanks = new THREE.Group();
     for (let n = 0; n < 2; n++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.6), new THREE.MeshLambertMaterial({ color: 0xc79a63 })); pk.position.set(-0.3, -0.3 + n * 0.03, -0.55); pk.rotation.y = 0.25; this.vmPlanks.add(pk); }
@@ -375,7 +376,8 @@ class Game {
     inp.jump = keys.has('Space');
     inp.use = keys.has('KeyE');
     inp.alt = keys.has('KeyF');
-    inp.place = keys.has('KeyR') || rightDown;
+    inp.place = keys.has('KeyR');
+    inp.aim = rightDown && locked && this.firstPerson() && !p.keg;
     inp.fire = mouseDown && locked;
   }
 
@@ -432,7 +434,12 @@ class Game {
     } else this.shake = 0;
     const fw = V3().set(0, 0, -1).applyQuaternion(cam.quaternion);
     this.camYaw = Math.atan2(-fw.x, -fw.z) + Math.PI;
-    if (cam.fov !== settings.fov) { cam.fov = settings.fov; cam.updateProjectionMatrix(); }
+    const wantFov = p && p.alive && p.input.aim && this.firstPerson() ? C.GUNS[p.gun()].zoom : settings.fov;
+    const fov = cam.fov + (wantFov - cam.fov) * Math.min(1, dt * 14);
+    if (Math.abs(fov - cam.fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    const scoped = p && p.alive && p.input.aim && this.firstPerson() && C.GUNS[p.gun()].scope && cam.fov < wantFov + 6;
+    $('scope').classList.toggle('hidden', !scoped);
+    this.scoped = scoped;
   }
 
   updateGuide(t) {
@@ -462,7 +469,10 @@ class Game {
     this.recoil = Math.max(0, this.recoil - dt * 5);
     const bob = Math.sin(p.walkPhase) * 0.012 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 3);
     const g = this.vmGuns[gun];
-    g.position.set(0.24, -0.25 + bob - this.recoil * 0.03, -0.55 + this.recoil * 0.12);
+    this.ads = (this.ads || 0) + ((p.input.aim ? 1 : 0) - (this.ads || 0)) * Math.min(1, dt * 12);
+    const a = this.ads;
+    g.visible = g.visible && !this.scoped;
+    g.position.set(0.24 * (1 - a), -0.25 + 0.14 * a + bob * (1 - a) - this.recoil * 0.03, -0.55 + this.recoil * 0.12);
     g.rotation.set(this.recoil * 0.25, 0.04, 0);
   }
 
@@ -476,7 +486,8 @@ class Game {
         case 'fire': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (e.pos.distanceTo(camPos) < 10) this.shake = Math.max(this.shake, 0.25); break;
         case 'impact': fx.impact(e.pos); audio.crack(e.pos, true); if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
         case 'splash': fx.splash(e.pos, e.big); if (e.big) audio.splash(e.pos, true); break;
-        case 'gunshot': fx.gunSmoke(e.from.clone().addScaledVector(e.dir, 0.6), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1; break;
+        case 'gunshot': fx.gunSmoke(this.muzzleOf(e), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1; break;
+        case 'chip': fx.chip(e.pos); audio.knock(e.pos); break;
         case 'hit': fx.redPixels(e.pos, 8); audio.thud(e.pos); if (p && e.by === p.id) this.hitmark(); break;
         case 'down':
           fx.redPixels(e.pos, 22, true);
@@ -501,6 +512,20 @@ class Game {
       }
     }
   }
+  // where a gun's muzzle is right now, so smoke comes out of the barrel
+  muzzleOf(e) {
+    const p = this.local, out = new THREE.Vector3();
+    W.camera.updateMatrixWorld();
+    if (p && e.id === p.id && this.firstPerson() && !this.scoped) {
+      const tip = this.vmGuns[e.gun].userData.tip;
+      if (tip) return tip.getWorldPosition(out);
+    }
+    const v = this.pirates.views[e.id];
+    const tip = v && v.guns[e.gun] && v.guns[e.gun].userData.tip;
+    if (tip && v.g.visible) { v.g.updateMatrixWorld(); return tip.getWorldPosition(out); }
+    return out.copy(e.from).addScaledVector(e.dir, 0.9).add(new THREE.Vector3(0, -0.15, 0));
+  }
+
   addFeed(html) {
     this.feed.unshift({ html, t: 6 });
     this.feed = this.feed.slice(0, 5);

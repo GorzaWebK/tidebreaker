@@ -5,7 +5,7 @@
 import { CELL, NY, DECK_J } from './config.js';
 
 export const EMPTY = 0, HULL = 1, DECK = 2, RAIL = 3, TRIM = 4, STAIR = 5, FLOOR = 6;
-const MAX_HP = { [HULL]: 2, [DECK]: 2, [RAIL]: 1, [TRIM]: 2, [STAIR]: 3, [FLOOR]: 3 };
+const MAX_HP = { [HULL]: 6, [DECK]: 5, [RAIL]: 3, [TRIM]: 6, [STAIR]: 8, [FLOOR]: 8 };
 
 // Where everything goes on a ship of a given size.
 export function shipSpec(nx, nz, cannons) {
@@ -47,8 +47,8 @@ export class ShipGrid {
     this.hp = new Uint8Array(N);
     this.cells = [];
     this.build();
-    this.total = 0;
-    for (const n of this.cells) if (this.counts(n)) this.total++;
+    this.total = 0; this.hpTotal = 0;
+    for (const n of this.cells) if (this.counts(n)) { this.total++; this.hpTotal += this.maxHp(n); }
     this.version = 0;
   }
 
@@ -178,6 +178,12 @@ export class ShipGrid {
   intactCount() {
     let c = 0;
     for (const n of this.cells) if (this.hp[n] > 0 && this.counts(n)) c++;
+    return c;
+  }
+  // health left in all the blocks that count (cracked blocks count for less)
+  hpSum() {
+    let c = 0;
+    for (const n of this.cells) if (this.counts(n)) c += this.hp[n];
     return c;
   }
 

@@ -3,7 +3,7 @@
 export const CELL = 0.5;            // size of one ship block in metres
 export const NY = 12;               // blocks high
 export const DECK_J = 6;            // main deck layer: hold floor top 0.5 m, deck top 3.5 m
-export const SHIP_BASE_Y = 0.05;    // the flat bottom sits right on the water
+export const SHIP_BASE_Y = 0.0;     // the flat bottom sits right on the water
 
 // ---- match sizes: ships in a ring, side-on to the middle ----
 // nx/nz: ship size in blocks. Smaller ships when there are more of them.
@@ -29,13 +29,18 @@ export const BLAST_PUSH = 2.8;      // pirates this close get knocked back
 export const BLAST_PUSH_SPEED = 10;
 export const GEAR_BLAST = 1.1;      // gear this close to a cannonball impact is hit
 
+export const CANNON_DMG = 6;        // block damage right where a cannonball lands (less further out)
+export const GEAR_HP = { cannon: 10, pcannon: 20, barrel: 8, rack: 8, platform: 8, mast: 10 };
+export const GEAR_HIT = 6;          // gear damage from a direct cannonball hit
+export const BULLET_BLOCK_DMG = 1;  // a musket or flintlock ball chips one point off a block
+
 // ---- player cannon ----
 export const LAUNCH_SPEED = 25;
 export const LAUNCH_COOLDOWN = 20;
 export const PC_YAW_LIMIT = 1.3, PC_PITCH_MIN = 0.2, PC_PITCH_MAX = 1.05;
 
 // ---- powder keg ----
-export const KEG_FUSE = 5;
+export const KEG_FUSE = 7;
 export const KEG_DEFUSE = 1;
 export const KEG_RADIUS = 3.4;      // blocks this close are blown away
 export const KEG_KO_RADIUS = 4.2;   // pirates this close are knocked out
@@ -48,10 +53,11 @@ export const RESPAWN = 3;
 export const REACH = 1.9;           // how close you need to be to use things
 
 // ---- guns ----
+// spread is how wide shots go from the hip; aimSpread is with right-click held; zoom is the field of view when aiming
 export const GUNS = {
-  musket:      { name: 'Musket',      pellets: 1, spread: 0.006, range: 90, damage: 75, reload: 3.0 },
-  blunderbuss: { name: 'Blunderbuss', pellets: 7, spread: 0.10, range: 18, damage: 18, reload: 2.4 },
-  flintlock:   { name: 'Flintlock',   pellets: 1, spread: 0.022, range: 40, damage: 40, reload: 1.6 },
+  musket:      { name: 'Musket',      pellets: 1, spread: 0.03,  aimSpread: 0.002, range: 110, damage: 75, reload: 3.0, zoom: 22, scope: true, blockChance: 1 },
+  blunderbuss: { name: 'Blunderbuss', pellets: 7, spread: 0.10,  aimSpread: 0.075, range: 18,  damage: 18, reload: 2.4, zoom: 62, blockChance: 0.3 },
+  flintlock:   { name: 'Flintlock',   pellets: 1, spread: 0.025, aimSpread: 0.01,  range: 40,  damage: 40, reload: 1.6, zoom: 55, blockChance: 1 },
 };
 
 // ---- planks ----

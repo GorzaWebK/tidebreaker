@@ -100,6 +100,8 @@ export function playerCannon(team = 0x2f6fe0) {
 }
 
 // ---------- guns ----------
+// an empty marker at the muzzle so smoke comes out of the right place
+function tip(g, x, y, z) { const t = new THREE.Object3D(); t.position.set(x, y, z); t.name = 'tip'; g.add(t); g.userData.tip = t; }
 export function musket() {
   const g = new THREE.Group();
   part(g, box(0.07, 0.12, 0.55), 0x6b3f1f, 0, 0, 0.42, 0.06);
@@ -110,6 +112,7 @@ export function musket() {
   for (const z of [-0.45, -0.75]) part(g, cyl(0.03, 0.03, 0.03, 8), BRASS, 0, 0.05, z, Math.PI / 2);
   part(g, box(0.07, 0.13, 0.03), BRASS, 0, -0.005, 0.7);
   part(g, cyl(0.012, 0.012, 1.0, 5), 0x8a5a2a, 0, -0.01, -0.3, Math.PI / 2);
+  tip(g, 0, 0.07, -0.98);
   return g;
 }
 export function blunderbuss() {
@@ -122,6 +125,7 @@ export function blunderbuss() {
   part(g, box(0.08, 0.05, 0.1), IRON, 0.04, 0.06, 0.08);
   part(g, box(0.02, 0.05, 0.03), IRON, 0.035, 0.11, 0.12, 0.5);
   part(g, box(0.08, 0.14, 0.03), BRASS, 0, -0.01, 0.5);
+  tip(g, 0, 0.08, -0.74);
   return g;
 }
 export function flintlock() {
@@ -133,6 +137,7 @@ export function flintlock() {
   part(g, box(0.06, 0.045, 0.09), BRASS, 0.03, 0.05, 0.05);
   part(g, box(0.02, 0.05, 0.025), IRON, 0.03, 0.095, 0.08, 0.5);
   part(g, new THREE.TorusGeometry(0.035, 0.008, 4, 10), BRASS, 0, -0.02, 0.03, 0, Math.PI / 2);
+  tip(g, 0, 0.065, -0.33);
   return g;
 }
 

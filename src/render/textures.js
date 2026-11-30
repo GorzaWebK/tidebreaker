@@ -73,3 +73,32 @@ export function flagTexture(color) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+// Cracks for damaged blocks: red channel = light cracks, green = heavy cracks.
+export function crackTexture() {
+  const [c, x] = canvas(64, 64);
+  x.fillStyle = '#000'; x.fillRect(0, 0, 64, 64);
+  const crack = (color, n, seed, width) => {
+    const r = rnd(seed);
+    x.strokeStyle = color; x.lineWidth = width; x.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      let px = 8 + r() * 48, py = 8 + r() * 48;
+      x.beginPath(); x.moveTo(px, py);
+      const a0 = r() * Math.PI * 2;
+      for (let s = 0; s < 5; s++) {
+        const a = a0 + (r() - 0.5) * 1.6;
+        px += Math.cos(a) * (5 + r() * 7); py += Math.sin(a) * (5 + r() * 7);
+        x.lineTo(px, py);
+        if (r() < 0.35) { x.moveTo(px, py); x.lineTo(px + (r() - 0.5) * 12, py + (r() - 0.5) * 12); x.moveTo(px, py); }
+      }
+      x.stroke();
+    }
+  };
+  x.globalCompositeOperation = 'lighter';
+  crack('#ff0000', 3, 11, 2);
+  crack('#00ff00', 7, 23, 2.6);
+  crack('#ff0000', 0, 1, 1);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}

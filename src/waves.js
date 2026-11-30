@@ -2,9 +2,9 @@
 // so what you see is what the physics uses.
 export const WAVES = [
   // direction x, direction z, wavelength, amplitude, speed
-  [1.0, 0.3, 26, 0.32, 1.1],
-  [-0.4, 1.0, 15, 0.18, 1.5],
-  [0.7, -0.7, 9, 0.08, 2.1],
+  [1.0, 0.3, 26, 0.22, 1.1],
+  [-0.4, 1.0, 15, 0.12, 1.5],
+  [0.7, -0.7, 9, 0.05, 2.1],
 ];
 export function waveHeight(x, z, t) {
   let h = 0;

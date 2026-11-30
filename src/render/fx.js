@@ -50,6 +50,19 @@ export class Fx {
     this.repairBox = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.52), new THREE.MeshBasicMaterial({ color: 0x7dff8a, wireframe: true, transparent: true, opacity: 0.9 }));
     this.repairBox.visible = false;
     scene.add(this.repairBox);
+    // soft round smoke for guns (sprites always face the camera, so no hard edges)
+    const sc = document.createElement('canvas'); sc.width = sc.height = 64;
+    const sx = sc.getContext('2d'), gr = sx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    sx.fillStyle = gr; sx.fillRect(0, 0, 64, 64);
+    const softTex = new THREE.CanvasTexture(sc);
+    this.wisps = [];
+    for (let n = 0; n < 80; n++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xf0ece4, transparent: true, depthWrite: false, opacity: 0 }));
+      sp.visible = false; scene.add(sp);
+      this.wisps.push({ sp, life: 0, max: 1, vel: new THREE.Vector3(), size: 0.1, grow: 1, fade: 0.6 });
+    }
+    this.wispN = 0;
     this.m = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
     this.e = new THREE.Euler();
@@ -94,8 +107,22 @@ export class Fx {
     this.flash.position.copy(pos); this.flash.distance = 18; this.flash.intensity = 40; this.flashT = 0.1;
   }
 
+  wisp(pos, vel, size, life, grow, fade = 0.55, color = 0xf0ece4) {
+    const w = this.wisps[this.wispN = (this.wispN + 1) % this.wisps.length];
+    w.sp.position.copy(pos); w.sp.visible = true; w.sp.material.color.set(color);
+    w.vel.copy(vel); w.size = size; w.grow = grow; w.life = 0; w.max = life; w.fade = fade;
+    w.sp.scale.setScalar(size); w.sp.material.opacity = fade;
+  }
+  // a small puff at the muzzle that drifts forward and up, plus a quick flash
   gunSmoke(pos, dir) {
-    for (let i = 0; i < 3; i++) this.puff(pos.clone().addScaledVector(dir, 0.2 + i * 0.15), { size: 0.08, grow: 2.5, life: 0.8, color: 0xeeeeee, opacity: 0.6, vel: dir.clone().multiplyScalar(1.5).add(new THREE.Vector3(0, 0.3, 0)), grav: -0.2 });
+    for (let i = 0; i < 4; i++) {
+      const v = dir.clone().multiplyScalar(0.8 + i * 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.15, 0.25 + Math.random() * 0.15, (Math.random() - 0.5) * 0.15));
+      this.wisp(pos.clone().addScaledVector(dir, i * 0.06), v, 0.12 + i * 0.03, 1.1 + Math.random() * 0.5, 4.5);
+    }
+    this.wisp(pos, new THREE.Vector3(), 0.18, 0.06, 1, 1, 0xffd27a);
+  }
+  chip(pos) {
+    for (let i = 0; i < 3; i++) this.wisp(pos, new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, (Math.random() - 0.5) * 0.6), 0.08, 0.5, 2.5, 0.6, 0xd8c0a0);
   }
   bulletHit(pos) { this.puff(pos, { size: 0.06, grow: 1.5, life: 0.4, color: 0xd8c8a8, opacity: 0.8, vel: new THREE.Vector3(0, 0.5, 0), grav: 0 }); }
 
@@ -146,6 +173,16 @@ export class Fx {
   hideGuide() { this.guideDots.count = 0; this.guideRing.visible = false; }
 
   update(dt, match) {
+    for (const w of this.wisps) {
+      if (!w.sp.visible) continue;
+      w.life += dt;
+      if (w.life >= w.max) { w.sp.visible = false; continue; }
+      const k = w.life / w.max;
+      w.vel.multiplyScalar(Math.pow(0.35, dt)); w.vel.y += 0.15 * dt;
+      w.sp.position.addScaledVector(w.vel, dt);
+      w.sp.scale.setScalar(w.size * (1 + w.grow * Math.sqrt(k)));
+      w.sp.material.opacity = w.fade * (1 - k) * (1 - k);
+    }
     for (const p of this.puffs) {
       if (!p.m.visible) continue;
       p.life += dt;

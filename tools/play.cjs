@@ -16,8 +16,8 @@ const { chromium } = require('playwright');
     if (s.click) await pg.click(s.click);
     if (s.key) await pg.keyboard.down(s.key);
     if (s.keyup) await pg.keyboard.up(s.keyup);
-    if (s.mdown) await pg.mouse.down();
-    if (s.mup) await pg.mouse.up();
+    if (s.mdown) await pg.mouse.down({ button: s.mdown === 'right' ? 'right' : 'left' });
+    if (s.mup) await pg.mouse.up({ button: s.mup === 'right' ? 'right' : 'left' });
     if (s.shot) await pg.screenshot({ path: `${out}-${s.shot}.png` });
   }
   console.log(errs.length ? errs.slice(0, 10).join('\n') : 'no errors');

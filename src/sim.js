@@ -54,7 +54,7 @@ export class Ship {
     };
     // cannons
     this.cannons = s.cannonI.map((i, n) => add({
-      kind: 'cannon', n, i, hp: 4, r: 0.6, h: 0.9,
+      kind: 'cannon', n, i, hp: C.GEAR_HP.cannon, r: 0.6, h: 0.9,
       pos: V().set((i + 1) * CELL - g.nx * CELL / 2, (DECK_J + 1) * CELL, g.colZ(g.nz - 3) + CELL * 0.4),
       pivot: V().set((i + 1) * CELL - g.nx * CELL / 2, (DECK_J + 1) * CELL + 0.55, g.colZ(g.nz - 3) + CELL * 0.4),
       floor: floorCells(i, i + 1, g.nz - 4, g.nz - 3, DECK_J),
@@ -64,7 +64,7 @@ export class Ship {
     {
       const { i, k } = s.pcannon, j = g.floorLayer(i);
       this.pcannon = add({
-        kind: 'pcannon', i, hp: 4, r: 0.85, h: 1.3,
+        kind: 'pcannon', i, hp: C.GEAR_HP.pcannon, r: 0.85, h: 1.3,
         pos: V().set((i + 0.5) * CELL - g.nx * CELL / 2, (j + 1) * CELL, g.colZ(k)),
         floor: floorCells(i - 1, i + 1, k - 1, k + 1, j),
         yaw: 0, pitch: 0.6, cooldown: 0, occupant: null,
@@ -72,20 +72,20 @@ export class Ship {
       this.pcannon.mouth = V();
     }
     // plank barrels in the hold
-    this.barrels = s.barrels.map(({ i, k }) => add({ kind: 'barrel', i, hp: 2, r: 0.4, h: 1.0, pos: V().set(g.colX(i), CELL, g.colZ(k)), floor: floorCells(i, i, k, k, 0) }));
+    this.barrels = s.barrels.map(({ i, k }) => add({ kind: 'barrel', i, hp: C.GEAR_HP.barrel, r: 0.4, h: 1.0, pos: V().set(g.colX(i), CELL, g.colZ(k)), floor: floorCells(i, i, k, k, 0) }));
     // weapon rack on deck
     {
       const { i, k } = s.rack, j = g.floorLayer(i);
-      this.rack = add({ kind: 'rack', i, hp: 2, r: 0.7, h: 1.6, pos: V().set(g.colX(i), (j + 1) * CELL, g.colZ(k)), floor: floorCells(i - 1, i + 1, k, k, j) });
+      this.rack = add({ kind: 'rack', i, hp: C.GEAR_HP.rack, r: 0.7, h: 1.6, pos: V().set(g.colX(i), (j + 1) * CELL, g.colZ(k)), floor: floorCells(i - 1, i + 1, k, k, j) });
     }
     // respawn platforms
     this.platforms = s.platforms.map(({ i, k }, n) => {
       const j = n === 2 ? 0 : g.floorLayer(i);
-      return add({ kind: 'platform', i, hp: 2, r: 0, h: 0.15, pos: V().set(g.colX(i), (j + 1) * CELL, g.colZ(k)), floor: floorCells(i - 1, i, k - 1, k, j) });
+      return add({ kind: 'platform', i, hp: C.GEAR_HP.platform, r: 0, h: 0.15, pos: V().set(g.colX(i), (j + 1) * CELL, g.colZ(k)), floor: floorCells(i - 1, i, k - 1, k, j) });
     });
     // masts (the main one has a crow's nest)
     this.masts = s.masts.map((i, n) => add({
-      kind: 'mast', n, i, hp: 3, r: 0.3, h: 14,
+      kind: 'mast', n, i, hp: C.GEAR_HP.mast, r: 0.3, h: 14,
       pos: V().set((i + 0.5) * CELL - g.nx * CELL / 2 + CELL / 2, CELL, 0),
       floor: [], fallT: 0, nestY: n === 0 ? (DECK_J + 1) * CELL + (g.nx > 40 ? 9.6 : 8.4) : null,
     }));
@@ -94,20 +94,12 @@ export class Ship {
     this.keg = { home: this, ship: this, state: 'stored', pos: V().set(g.colX(ks.i), CELL, g.colZ(ks.k)), vel: V(), carrier: null, fuse: 0, lighter: null };
   }
 
+  // ships sit dead still on the water (only a ship that's out tips over and sinks)
   updateTransform(t) {
-    const L = this.len * 0.4, W = this.wid * 0.45;
-    const fw = tA.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));   // local +z in the world
-    const ax = tB.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));  // local +x in the world
-    const h = (dx, dz) => waveHeight(this.cx + dx, this.cz + dz, t);
-    const hc = h(0, 0);
-    const hb = h(ax.x * L, ax.z * L), hs = h(-ax.x * L, -ax.z * L);
-    const hp = h(fw.x * W, fw.z * W), hq = h(-fw.x * W, -fw.z * W);
-    const pitch = Math.atan2(hb - hs, 2 * L) * 0.45;
-    const roll = Math.atan2(hp - hq, 2 * W) * 0.45 + this.list;
-    this.pos.set(this.cx, C.SHIP_BASE_Y + hc * 0.85 - this.sink, this.cz);
+    this.pos.set(this.cx, C.SHIP_BASE_Y - this.sink, this.cz);
     const qYaw = tQ.setFromAxisAngle(UP, this.yaw);
-    const qSea = new THREE.Quaternion().setFromEuler(new THREE.Euler(-roll, 0, pitch, 'XYZ'));
-    this.quat.copy(qYaw).multiply(qSea);
+    const qList = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.list);
+    this.quat.copy(qYaw).multiply(qList);
     this.matrix.compose(this.pos, this.quat, new THREE.Vector3(1, 1, 1));
     this.inv.copy(this.matrix).invert();
     this.invQuat.copy(this.quat).invert();
@@ -123,8 +115,8 @@ export class Ship {
   }
 
   updateHealth() {
-    const pts = this.grid.intactCount() + this.planks.length * C.PLANK_WORTH;
-    this.health = Math.min(1, pts / this.grid.total);
+    const pts = this.grid.hpSum() + this.planks.length * C.PLANK_WORTH * 5;
+    this.health = Math.min(1, pts / this.grid.hpTotal);
   }
 
   intactPlatforms() { return this.platforms.filter(p => !p.broken); }
@@ -135,7 +127,7 @@ export class Pirate {
   constructor(id, home, name, isBot) {
     this.id = id; this.home = home; this.ship = home; this.name = name; this.isBot = isBot;
     this.pos = V(); this.vel = V(); this.yaw = 0; this.pitch = 0;
-    this.input = { mx: 0, mz: 0, jump: false, fire: false, use: false, alt: false, place: false, slot: 0, dyaw: 0, dpitch: 0 };
+    this.input = { mx: 0, mz: 0, jump: false, fire: false, aim: false, use: false, alt: false, place: false, slot: 0, dyaw: 0, dpitch: 0 };
     this.latch = {};
     this.stats = { shots: 0, hits: 0, knockouts: 0, planks: 0, kegs: 0, blocks: 0, downs: 0 };
     this.alive = false; this.out = false; this.respawnT = 0.2 + id * 0.03;
@@ -625,9 +617,10 @@ export class Match {
     let anyHit = null;
     for (let n = 0; n < gun.pellets; n++) {
       const d = dirW.clone();
-      if (gun.spread) {
+      const spread = p.input.aim ? gun.aimSpread : gun.spread;
+      if (spread) {
         const u = V().crossVectors(d, UP).normalize(), w = V().crossVectors(u, d);
-        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * gun.spread;
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
         d.addScaledVector(u, Math.cos(a) * r).addScaledVector(w, Math.sin(a) * r).normalize();
       }
       const hit = this.raycast(eye, d, gun.range, p);
@@ -641,6 +634,17 @@ export class Match {
           if (q.health <= 0) this.downPirate(q, 'shot', p);
         }
       }
+      else if (hit.block && hit.block.ship !== p.home && Math.random() < gun.blockChance) {
+        const { ship, n } = hit.block;
+        if (ship.grid.damage(n, C.BULLET_BLOCK_DMG)) {
+          const [i, j, k] = ship.grid.ijk(n);
+          const broken = [{ n, type: ship.grid.type[n], pos: ship.toWorld(ship.grid.center(i, j, k, V())) }];
+          for (const m of ship.grid.looseBlocks()) { const [a, b2, c] = ship.grid.ijk(m); broken.push({ n: m, type: ship.grid.type[m], pos: ship.toWorld(ship.grid.center(a, b2, c, V())), loose: true }); }
+          if (ship.grid.counts(n)) p.stats.blocks += broken.length;
+          this.spawnDebris(ship, broken, hit.point, 0.4);
+        }
+        this.emit({ type: 'chip', pos: hit.point.clone() });
+      }
       if (!anyHit || hit.pirate) anyHit = hit;
     }
     this.emit({ type: 'gunshot', id: p.id, gun: gunId, from: eye.clone(), to: anyHit.point.clone(), dir: dirW });
@@ -648,7 +652,7 @@ export class Match {
 
   // first thing a ray hits: a pirate or a ship block
   raycast(o, d, range, skip) {
-    let best = range, pirate = null;
+    let best = range, pirate = null, block = null;
     for (const q of this.pirates) {
       if (!q.alive || q === skip || (skip && q.home === skip.home)) continue;
       const feet = q.flying ? q.flyPos : q.ship.toWorld(tA.copy(q.pos), tB);
@@ -658,7 +662,7 @@ export class Match {
       if (t < 0 || t > best) continue;
       const pt = V().copy(o).addScaledVector(d, t);
       const dx = pt.x - c.x, dz = pt.z - c.z, dy = pt.y - c.y;
-      if (dx * dx + dz * dz < 0.36 * 0.36 && Math.abs(dy) < 0.95) { best = t; pirate = q; }
+      if (dx * dx + dz * dz < 0.36 * 0.36 && Math.abs(dy) < 0.95) { best = t; pirate = q; block = null; }
     }
     // ship blocks
     for (const s of this.ships) {
@@ -668,10 +672,13 @@ export class Match {
       if (toC - s.len / 2 - 2 > best) continue;
       for (let t = 0; t < best; t += 0.2) {
         tA.copy(lo).addScaledVector(ld, t);
-        if (s.grid.solidAt(tA.x, tA.y, tA.z)) { if (t < best) { best = t; pirate = null; } break; }
+        if (s.grid.solidAt(tA.x, tA.y, tA.z)) {
+          if (t < best) { const [i, j, k] = s.grid.toCell(tA.x, tA.y, tA.z); best = t; pirate = null; block = { ship: s, n: s.grid.idx(i, j, k) }; }
+          break;
+        }
       }
     }
-    return { point: V().copy(o).addScaledVector(d, best), pirate };
+    return { point: V().copy(o).addScaledVector(d, best), pirate, block };
   }
 
   // ======================= cannons =======================
@@ -814,7 +821,7 @@ export class Match {
     const lp = k.pos.clone().add(tA.set(0, 0.4, 0));
     const wpos = s.toWorld(lp);
     const by = k.lighter;
-    const broken = this.blast(s, lp, C.KEG_RADIUS * 0.7, C.KEG_RADIUS, by, 3);
+    const broken = this.blast(s, lp, C.KEG_RADIUS, by, 16);
     for (const g of s.gear) if (!g.broken && g.pos.distanceTo(lp) < C.KEG_RADIUS + 0.6) this.breakGear(g, by);
     this.removePlanks(s, lp, C.KEG_RADIUS);
     for (const p of this.pirates) {
@@ -899,8 +906,9 @@ export class Match {
     return null;
   }
 
-  // knock blocks out round a point; returns the blocks that broke
-  blast(s, lp, rHard, rSoft, by, hardDmg = 2) {
+  // knock blocks out round a point: full damage in the middle, less further out.
+  // Returns the blocks that broke.
+  blast(s, lp, rSoft, by, maxDmg) {
     const g = s.grid, broken = [];
     const [i0, j0, k0] = g.toCell(lp.x - rSoft, lp.y - rSoft, lp.z - rSoft);
     const [i1, j1, k1] = g.toCell(lp.x + rSoft, lp.y + rSoft, lp.z + rSoft);
@@ -911,9 +919,9 @@ export class Match {
           const n = g.idx(i, j, k);
           if (!g.hp[n]) continue;
           const d = g.center(i, j, k, c3).distanceTo(lp);
-          let dmg = 0;
-          if (d < rHard) dmg = hardDmg; else if (d < rSoft) dmg = Math.random() < 0.7 ? 1 : 0;
-          if (dmg && g.damage(n, dmg)) broken.push({ n, type: g.type[n], pos: s.toWorld(c3) });
+          if (d >= rSoft) continue;
+          const dmg = Math.round(maxDmg * Math.pow(1 - d / rSoft, 0.7) + (Math.random() - 0.5));
+          if (dmg > 0 && g.damage(n, dmg)) broken.push({ n, type: g.type[n], pos: s.toWorld(c3) });
         }
     for (const n of g.looseBlocks()) {
       const [i, j, k] = g.ijk(n);
@@ -933,13 +941,14 @@ export class Match {
     const lp = hit.local, shooter = ball.owner;
     if (shooter && shooter.home !== s) shooter.stats.hits++;
     if (hit.keg) { this.explodeKeg(hit.keg); }
-    const broken = this.blast(s, lp, C.BLAST_HARD, C.BLAST_SOFT, shooter);
+    const broken = this.blast(s, lp, C.BLAST_SOFT, shooter, C.CANNON_DMG);
     this.removePlanks(s, lp, C.BLAST_SOFT * 0.9);
     for (const g of s.gear) {
       if (g.broken) continue;
       let dmg = 0;
-      if (hit.gear === g) dmg = 3;
-      else if (g.kind !== 'mast' && g.pos.distanceTo(lp) < C.GEAR_BLAST + g.r * 0.5) dmg = 1;
+      const d = g.pos.distanceTo(lp), reach = C.GEAR_BLAST + g.r * 0.5;
+      if (hit.gear === g) dmg = C.GEAR_HIT;
+      else if (g.kind !== 'mast' && d < reach) dmg = Math.max(1, Math.round(3 * (1 - d / reach)));
       if (dmg) { g.hp -= dmg; if (g.hp <= 0) this.breakGear(g, shooter); }
     }
     const k = s.keg;
