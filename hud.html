@@ -1,0 +1,148 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker HUD</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0c3550}
+#bg{position:fixed;inset:0}#bg canvas{display:block}
+.hud{position:fixed;inset:0;font-family:'Barlow Condensed',sans-serif;color:#fff7e6;pointer-events:none}
+.pf{font-family:'Pirata One',serif;font-weight:400}
+.board{background:var(--wood);background-size:260px 70px;color:#2c1608;border-radius:3px;box-shadow:inset 0 2px 0 rgba(255,230,180,.22),inset 0 -3px 0 rgba(0,0,0,.22),0 5px 0 rgba(30,15,5,.7),0 8px 12px rgba(0,0,0,.35);position:relative}
+.nail::before,.nail::after{content:'';position:absolute;top:8px;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#c9c4bb,#3a3632 70%)}
+.nail::before{left:7px}.nail::after{right:7px}
+/* red edge flash for a lit keg */
+.flash{position:fixed;inset:0;box-shadow:inset 0 0 90px 28px rgba(220,20,10,.55),inset 0 0 0 6px rgba(220,20,10,.45)}
+/* top: ship health */
+.top{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:flex-start;gap:14px}
+.ship{width:300px;padding:8px 14px 10px}
+.ship .row{display:flex;justify-content:space-between;align-items:baseline}
+.ship .nm{font-family:'Pirata One',serif;font-size:26px}
+.ship .pct{font-family:'Pirata One',serif;font-size:26px}
+.ship .you{font-family:'Barlow Condensed';font-size:15px;font-weight:700;color:#2a5aa8;margin-left:6px}
+.hb{height:14px;background:#2c1608;border-radius:2px;position:relative;overflow:hidden;margin-top:3px;box-shadow:inset 0 2px 3px rgba(0,0,0,.6)}
+.hb i{position:absolute;left:0;top:0;bottom:0}
+.hb .mark{position:absolute;left:10%;top:-2px;bottom:-2px;width:2px;background:#fff7e6;opacity:.8}
+.plats{display:flex;gap:5px;margin-top:6px;align-items:center;font-size:15px;font-weight:700}
+.plat{width:14px;height:14px;border-radius:50%;border:2px solid #2c1608;background:#e8c35a}
+.plat.gone{background:transparent;position:relative;opacity:.6}
+.plat.gone::after{content:'';position:absolute;left:-3px;right:-3px;top:50%;height:2px;background:#8a2b12;transform:rotate(-45deg)}
+.tclock{padding:6px 16px;text-align:center;margin-top:6px}
+.tclock .t{font-family:'Pirata One',serif;font-size:38px;line-height:1}
+.tclock small{display:block;font-size:14px;font-weight:700;opacity:.75}
+/* keg alert */
+.alert{position:absolute;top:118px;left:50%;transform:translateX(-50%) rotate(-1deg);background:#8a1f14;color:#fbe9c6;padding:8px 22px;font-family:'Pirata One',serif;font-size:34px;border-radius:3px;box-shadow:0 6px 12px rgba(0,0,0,.45);text-align:center}
+.alert small{display:block;font-family:'Barlow Condensed';font-size:17px;font-weight:600;opacity:.9}
+/* kill feed */
+.feed{position:absolute;right:16px;top:190px;display:flex;flex-direction:column;gap:5px;align-items:flex-end;font-size:19px;font-weight:600;text-shadow:0 2px 3px rgba(0,0,0,.8)}
+.feed div{background:rgba(20,12,6,.55);padding:3px 10px;border-radius:3px}
+.b{color:#8fbaff}.r{color:#ff9a90}
+/* crosshair + prompt */
+.cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px}
+.cross::before,.cross::after{content:'';position:absolute;background:#fff7e6;box-shadow:0 0 2px rgba(0,0,0,.8)}
+.cross::before{left:10px;top:0;width:2px;height:22px}.cross::after{top:10px;left:0;height:2px;width:22px}
+.prompt{position:absolute;left:50%;top:60%;transform:translateX(-50%);font-size:24px;font-weight:700;text-shadow:0 2px 4px rgba(0,0,0,.8);display:flex;gap:8px;align-items:center}
+kbd{display:inline-block;min-width:24px;padding:0 7px;background:#fff7e6;color:#3b2414;border:1px solid #8a5a2b;border-bottom-width:3px;border-radius:4px;font-family:'Barlow Condensed';font-weight:700;text-align:center;text-shadow:none}
+/* bottom left: you */
+.me{position:absolute;left:18px;bottom:18px;width:290px;padding:10px 14px 12px}
+.me .nm{font-family:'Pirata One',serif;font-size:24px}
+.me .hb{height:16px}
+.me .crew{margin-top:8px;font-size:16px;font-weight:700;display:flex;gap:6px;align-items:center}
+.dot{width:12px;height:12px;border-radius:50%;background:#2f6fe0;border:2px solid #2c1608}
+.dot.out{background:transparent;opacity:.5}
+/* bottom right: weapons, planks */
+.kit{position:absolute;right:18px;bottom:18px;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
+.guns{display:flex;gap:8px}
+.gun{width:150px;padding:8px 12px 10px;opacity:.6}
+.gun.on{opacity:1;transform:translateY(-6px)}
+.gun .k{font-size:14px;font-weight:700;opacity:.7}
+.gun .nm{font-family:'Pirata One',serif;font-size:25px;line-height:1}
+.gun .rl{height:6px;background:#2c1608;border-radius:2px;margin-top:6px;overflow:hidden}
+.gun .rl i{display:block;height:100%;background:#4f9a3a}
+.planks{padding:8px 14px;display:flex;align-items:center;gap:10px}
+.planks .ic{display:flex;gap:3px}
+.planks .ic i{width:10px;height:26px;background:#c79a63;border:1px solid #5a3519;border-radius:1px}
+.planks .ic i.empty{background:transparent;opacity:.4}
+.planks .nm{font-family:'Pirata One',serif;font-size:24px}
+.pcan{padding:6px 14px;font-size:18px;font-weight:700}
+.pcan b{font-family:'Pirata One',serif;font-weight:400;font-size:22px}
+</style></head><body>
+<div id="bg"></div>
+<div class="hud">
+  <div class="flash"></div>
+  <div class="top">
+    <div class="board nail ship">
+      <div class="row"><span class="nm">Blue<span class="you">YOU</span></span><span class="pct">72%</span></div>
+      <div class="hb"><i style="width:72%;background:linear-gradient(#5b93f0,#2f6fe0)"></i><span class="mark"></span></div>
+      <div class="plats"><span class="plat"></span><span class="plat"></span><span class="plat"></span><span class="plat gone"></span><span style="margin-left:6px">3 respawns left</span></div>
+    </div>
+    <div class="board tclock"><div class="t">6:42</div><small>left</small></div>
+    <div class="board nail ship">
+      <div class="row"><span class="nm">Red</span><span class="pct">41%</span></div>
+      <div class="hb"><i style="width:41%;background:linear-gradient(#ee5a4f,#c4362c)"></i><span class="mark"></span></div>
+      <div class="plats"><span class="plat"></span><span class="plat gone"></span><span class="plat gone"></span><span class="plat gone"></span><span style="margin-left:6px">1 respawn left</span></div>
+    </div>
+  </div>
+  <div class="alert">Keg lit on your ship! <small>Find it and hold <kbd>F</kbd> next to it &middot; 3s</small></div>
+  <div class="feed">
+    <div><span class="r">Hook-Eye Hal</span> knocked <span class="b">Finn</span> overboard</div>
+    <div><span class="b">You</span> blew up Red's weapon rack</div>
+    <div><span class="r">Red Rosa</span> launched across to Blue!</div>
+  </div>
+  <div class="cross"></div>
+  <div class="prompt"><kbd>E</kbd> grab 2 planks</div>
+  <div class="board nail me">
+    <div class="row" style="display:flex;justify-content:space-between"><span class="nm">Capt. Saltbeard</span><span class="nm">80</span></div>
+    <div class="hb"><i style="width:80%;background:linear-gradient(#e0574a,#a8261c)"></i></div>
+    <div class="crew">Crew <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot out"></span><span class="dot"></span></div>
+  </div>
+  <div class="kit">
+    <div class="board pcan">Player cannon <b>12s</b></div>
+    <div class="board planks"><span class="ic"><i></i><i></i><i class="empty"></i><i class="empty"></i></span><span class="nm">2 / 4 planks</span><kbd>R</kbd></div>
+    <div class="guns">
+      <div class="board gun on"><div class="k">1 · primary</div><div class="nm">Musket</div><div class="rl"><i style="width:100%"></i></div></div>
+      <div class="board gun"><div class="k">2 · secondary</div><div class="nm">Flintlock</div><div class="rl"><i style="width:60%;background:#c9962a"></i></div></div>
+    </div>
+  </div>
+</div>
+<script>
+function wood(base, dark, seed){const c=document.createElement('canvas');c.width=440;c.height=124;const x=c.getContext('2d');let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+x.fillStyle=base;x.fillRect(0,0,440,124);for(let i=0;i<70;i++){x.strokeStyle=`rgba(${dark},${0.05+r()*0.16})`;x.lineWidth=0.6+r()*1.8;x.beginPath();let y=r()*124;x.moveTo(0,y);for(let px=0;px<=440;px+=20){y+=(r()-.5)*2.2;x.lineTo(px,y);}x.stroke();}
+for(let k=0;k<2;k++){const kx=60+r()*320,ky=20+r()*84;for(let ring=9;ring>1;ring-=2){x.strokeStyle=`rgba(${dark},.25)`;x.lineWidth=1.2;x.beginPath();x.ellipse(kx,ky,ring*2.2,ring*.9,0,0,7);x.stroke();}}return `url(${c.toDataURL()})`;}
+document.documentElement.style.setProperty('--wood',wood('#b0814f','60,32,12',11));
+</script>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { Match } from '/src/sim.js';
+import { BotDirector } from '/src/bot.js';
+import { createScene } from '/src/render/scene.js';
+import { ShipView, TEAM_COLOR } from '/src/render/shipview.js';
+import { PiratesView } from '/src/render/piratesview.js';
+import { Fx } from '/src/render/fx.js';
+const m = new Match({ spectate: true }); const bots = new BotDirector(m);
+for (let f = 0; f < 60 * 38; f++) { bots.update(1/60); m.update(1/60); }
+const S = createScene('high'); document.getElementById('bg').appendChild(S.renderer.domElement);
+S.scene.add(S.camera);
+const views = [new ShipView(S.scene, m.ships.blue, TEAM_COLOR), new ShipView(S.scene, m.ships.red, TEAM_COLOR)];
+const pv = new PiratesView(S.scene, m, TEAM_COLOR); const fx = new Fx(S.scene, TEAM_COLOR);
+// a musket held in first person
+const gun = new THREE.Group();
+const wood = new THREE.MeshLambertMaterial({ color: 0x6b3f1f, flatShading: true }), iron = new THREE.MeshLambertMaterial({ color: 0x2b2d31, flatShading: true }), brass = new THREE.MeshLambertMaterial({ color: 0xc99a3c, flatShading: true });
+const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.55), wood); stock.position.set(0, -0.02, 0.1); stock.rotation.x = 0.08;
+const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.9, 8), iron); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.04, -0.45);
+const lock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.1), brass); lock.position.set(0.03, 0.03, -0.05);
+const band = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 8), brass); band.rotation.x = Math.PI / 2; band.position.set(0, 0.03, -0.55);
+const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.09), new THREE.MeshLambertMaterial({ color: 0xf1c7a0 })); hand.position.set(0, -0.045, -0.32);
+gun.add(stock, barrel, lock, band, hand); gun.position.set(0.24, -0.25, -0.55); gun.rotation.set(0.03, 0.05, 0); gun.scale.setScalar(0.75);
+S.camera.add(gun);
+// a lit keg glowing on the deck behind a crate
+let f = 0;
+(function loop() {
+  if (f < 30) { bots.update(1/60); m.update(1/60); }
+  for (const e of m.events) { if (e.type === 'fire') fx.muzzle(e.pos, e.dir); if (e.type === 'impact') fx.impact(e.pos); if (e.type === 'splash') fx.splash(e.pos, e.big); }
+  views.forEach(v => v.update(m.t)); fx.update(1/60, m);
+  const s = m.ships.blue;
+  S.camera.position.copy(s.toWorld(new THREE.Vector3(-6.5, 5.1, -0.4)));
+  S.camera.lookAt(s.toWorld(new THREE.Vector3(3, 4.0, 14)));
+  pv.update(m.t, -1, S.camera.position);
+  S.update(m.t, new THREE.Vector3()); S.renderer.render(S.scene, S.camera);
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>
