@@ -383,7 +383,7 @@ export class Match {
     const hd = o => Math.hypot(o.x - p.pos.x, o.z - p.pos.z);
     const level = o => Math.abs(o.y - p.pos.y) < 1.3;
     for (const g of s.gear) {
-      if (g.broken || !level(g.pos)) continue;
+      if (g.broken || (g.kind !== 'mast' && !level(g.pos))) continue;
       if (g.kind === 'cannon' && !g.manner) consider(g, 'cannon', hd(g.pos));
       if (g.kind === 'pcannon' && !g.occupant) consider(g, 'pcannon', hd(g.pos) - 0.5);
       if (g.kind === 'barrel') consider(g, 'barrel', hd(g.pos));
@@ -440,9 +440,32 @@ export class Match {
   }
 
   // ---------- planks ----------
+  // a cracked block on your own ship that you're looking at (one plank fixes it)
+  crackedTarget(p) {
+    const s = p.ship, g = s.grid;
+    if (s !== p.home) return -1;
+    const eye = tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
+    const look = this.look(p, V()), pt = V();
+    for (let d = 0.3; d <= C.PLANK_REACH; d += 0.05) {
+      pt.copy(eye).addScaledVector(look, d);
+      if (this.plankAt(s, pt, 0.02)) return -1;
+      const [i, j, k] = g.toCell(pt.x, pt.y, pt.z);
+      if (g.solid(i, j, k)) {
+        const n = g.idx(i, j, k);
+        return g.counts(n) && g.hp[n] <= g.maxHp(n) * C.REPAIR_AT ? n : -1;
+      }
+    }
+    return -1;
+  }
+
   plankGhost(p) {
     if (!p.alive || p.planks <= 0 || p.manning || p.inPC || p.flying) return null;
     const s = p.ship, g = s.grid;
+    const crack = this.crackedTarget(p);
+    if (crack >= 0) {
+      const [i, j, k] = g.ijk(crack);
+      return { ship: s, repair: crack, c: g.center(i, j, k, V()), q: new THREE.Quaternion(), blocked: false };
+    }
     const eye = tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
     const look = V().set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
     const right = V().set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
@@ -484,6 +507,15 @@ export class Match {
   placePlank(p, ghost = null) {
     const gh = ghost || this.plankGhost(p);
     if (!gh || gh.blocked) return false;
+    if (gh.repair != null) {
+      const g = gh.ship.grid, n = gh.repair;
+      if (!g.hp[n]) return false;
+      g.hp[n] = g.maxHp(n); g.version++;
+      p.planks--;
+      if (gh.ship === p.home) p.stats.planks++;
+      this.emit({ type: 'repair', id: p.id, pos: gh.ship.toWorld(gh.c) });
+      return true;
+    }
     gh.ship.planks.push({ c: gh.c.clone(), q: gh.q.clone(), by: p.id });
     gh.ship.plankVersion++;
     p.planks--;
@@ -596,6 +628,7 @@ export class Match {
     const killer = by || (p.lastHitBy && this.t - p.lastHitT < 7 ? p.lastHitBy : null);
     const credit = killer && killer.home !== p.home ? killer : null;
     if (credit) credit.stats.knockouts++;
+    p.downBy = credit;
     if (p.home.intactPlatforms().length && !p.home.out) p.respawnT = C.RESPAWN;
     else p.out = true;
     this.emit({ type: 'down', id: p.id, ship: p.home.id, cause, by: credit ? credit.id : null, pos: wp, out: p.out });
@@ -684,7 +717,7 @@ export class Match {
   // ======================= cannons =======================
   fireCannon(p, c) {
     if (c.reload > 0 || c.broken) return;
-    c.reload = C.RELOAD; c.recoil = 1;
+    c.reload = this.layout.reload; c.recoil = 1;
     const s = c.ship;
     const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
     const m = s.toWorld(V().copy(dl).multiplyScalar(1.35).add(c.pivot));
@@ -941,7 +974,7 @@ export class Match {
     const lp = hit.local, shooter = ball.owner;
     if (shooter && shooter.home !== s) shooter.stats.hits++;
     if (hit.keg) { this.explodeKeg(hit.keg); }
-    const broken = this.blast(s, lp, C.BLAST_SOFT, shooter, C.CANNON_DMG);
+    const broken = this.blast(s, lp, C.BLAST_SOFT, shooter, this.layout.dmg);
     this.removePlanks(s, lp, C.BLAST_SOFT * 0.9);
     for (const g of s.gear) {
       if (g.broken) continue;

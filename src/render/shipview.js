@@ -260,7 +260,7 @@ export class ShipView {
         const u = v.obj.userData;
         u.yawG.rotation.y = gr.yaw; u.pitchG.rotation.x = -gr.pitch;
         u.yawG.position.set(-Math.sin(gr.yaw) * gr.recoil * 0.35, 0, -Math.cos(gr.yaw) * gr.recoil * 0.35);
-        const frac = 1 - gr.reload / C.RELOAD;
+        const frac = 1 - gr.reload / this.ship.match.layout.reload;
         if (Math.abs(frac - u.lastFrac) > 0.01) {
           u.lastFrac = frac; u.ring.geometry.dispose();
           u.ring.geometry = new THREE.RingGeometry(0.66, 0.76, 32, 1, 0, Math.max(0.001, Math.PI * 2 * frac));

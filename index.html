@@ -110,7 +110,7 @@
             <tr><td><kbd>E</kbd></td><td>Use: cannons, plank barrels, weapon rack, crow's nest, pick up or drop the keg</td></tr>
             <tr><td><kbd>F</kbd></td><td>Light the keg you're carrying. Hold next to a lit keg (standing still) to defuse it</td></tr>
             <tr><td>Right click (hold)</td><td>Aim down the sights. The musket has a scope</td></tr>
-            <tr><td><kbd>R</kbd></td><td>Put down a plank where you're looking</td></tr>
+            <tr><td><kbd>R</kbd></td><td>Put down a plank where you're looking, or fix a cracked block</td></tr>
             <tr><td><kbd>1</kbd> <kbd>2</kbd> / wheel</td><td>Main gun / flintlock</td></tr>
             <tr><td><kbd>Tab</kbd></td><td>Scores</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
@@ -123,7 +123,7 @@
             <li>Cannonballs crack and smash the blocks ships are built from, and gun shots chip at them too. A ship at <b>10% health</b> is out.</li>
             <li>Touching the water knocks you out. You come back on a <b>respawn platform</b> after 3 seconds.</li>
             <li>Each ship has four platforms. Once they're all smashed, anyone who's knocked out stays out. Knock out a whole crew and that ship is out.</li>
-            <li>Grab planks from the barrels in the hold (2 at a time, up to 4) and put them anywhere to patch holes.</li>
+            <li>Grab planks from the barrels in the hold (2 at a time, up to 4) and put them anywhere to patch holes. Looking at a cracked block? One plank fixes it.</li>
             <li>Each ship has <b>one powder keg</b> for the whole game. Carry it into the <b>player cannon</b> and launch yourself across, then light it: 7 seconds to boom.</li>
             <li>The player cannon needs 20 seconds between launches. Anyone can use any ship's player cannon.</li>
             <li>Gear you smash stays smashed: cannons, barrels, the weapon rack, the crow's nest, platforms.</li>
@@ -178,6 +178,7 @@
     <div id="feed"></div>
     <div id="scope" class="hidden"><i></i></div>
     <div id="cross"></div>
+    <div id="cannonHit"></div>
     <div id="prompt"></div>
     <div id="toast"></div>
     <div id="holdBar"><i></i></div>

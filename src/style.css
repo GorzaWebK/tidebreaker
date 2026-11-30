@@ -179,7 +179,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; margin-right: 3px;
 .planks .nm { font-family: 'Pirata One', serif; font-size: 24px; }
 .pcan { padding: 6px 14px; font-size: 18px; font-weight: 700; }
 .pcan b { font-family: 'Pirata One', serif; font-weight: 400; font-size: 22px; }
-#dead { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); text-align: center; background: rgba(10, 20, 30, 0.6); padding: 16px 28px; border-radius: 8px; }
+#dead { position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%); text-align: center; background: rgba(10, 20, 30, 0.6); padding: 16px 28px; border-radius: 8px; }
 #dead .ko { font-family: 'Pirata One', serif; font-size: 52px; color: #ffb0a0; }
 #dead .why { font-size: 20px; } #dead .count { font-size: 24px; margin-top: 6px; font-weight: 700; }
 #lockHint { position: absolute; left: 50%; top: 70%; transform: translateX(-50%); font-family: 'Pirata One', serif; font-size: 30px; background: rgba(10, 20, 30, 0.6); padding: 8px 20px; border-radius: 6px; }
@@ -202,3 +202,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; margin-right: 3px;
 #scope::before { left: 50%; top: calc(50% - min(30vh, 30vw)); width: 2px; height: calc(2 * min(30vh, 30vw)); margin-left: -1px; }
 #scope::after { top: 50%; left: calc(50% - min(30vh, 30vw)); height: 2px; width: calc(2 * min(30vh, 30vw)); margin-top: -1px; }
 #scope i { position: absolute; left: 50%; top: 50%; width: calc(2 * min(30vh, 30vw)); height: calc(2 * min(30vh, 30vw)); transform: translate(-50%, -50%); border-radius: 50%; box-shadow: inset 0 0 0 6px rgba(60, 40, 20, 0.9), inset 0 0 30px rgba(0, 0, 0, 0.6); }
+
+/* cannon hit confirm */
+#cannonHit { position: absolute; left: 50%; top: 38%; transform: translate(-50%, 0); font: 600 26px 'Barlow Condensed', sans-serif; color: #fff7e6; text-shadow: 0 2px 3px rgba(0,0,0,0.85); opacity: 0; pointer-events: none; white-space: nowrap; text-align: center; }
+#cannonHit small { display: block; font-size: 17px; opacity: 0.85; }

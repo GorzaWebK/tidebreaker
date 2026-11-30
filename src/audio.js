@@ -150,6 +150,16 @@ export class Audio {
       }
     }
   }
+  // a short wooden 'tock' plus a bright ping: your cannonball landed on someone else's ship
+  hitConfirm() {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    for (const [f, a, d] of [[1320, 0.12, 0.25], [1980, 0.06, 0.18]]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      const g = c.createGain(); g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+      o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + d + 0.02);
+    }
+  }
   click() {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime;

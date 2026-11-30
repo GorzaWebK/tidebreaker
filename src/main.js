@@ -336,6 +336,10 @@ class Game {
     // plank ghost
     this.ghost = new THREE.Mesh(new THREE.BoxGeometry(C.PLANK.len, C.PLANK.thick, C.PLANK.wide), new THREE.MeshBasicMaterial({ color: 0x7dff8a, transparent: true, opacity: 0.4, depthWrite: false }));
     this.ghost.visible = false; this.root.add(this.ghost);
+    // outline round a cracked block you can fix
+    this.fixBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(C.CELL * 1.06, C.CELL * 1.06, C.CELL * 1.06)), new THREE.LineBasicMaterial({ color: 0x7dff8a, transparent: true, opacity: 0.9, depthTest: false }));
+    this.fixBox.renderOrder = 5; this.fixBox.visible = false; this.root.add(this.fixBox);
+    this.killCam = null;
     this.buildShipTop();
   }
 
@@ -412,8 +416,19 @@ class Game {
         pos = s.toWorld(V3().set(p.pos.x, p.pos.y + C.EYE, p.pos.z));
         quat = s.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch, p.yaw + Math.PI, 0, 'YXZ')));
       }
+    } else if (this.killCam && p && !p.alive && !p.out && m.state !== 'over') {
+      // kill cam: stay where you went down and turn to look at whoever got you
+      const kc = this.killCam, q = m.pirates[kc.by];
+      kc.t += dt;
+      if (q.alive) kc.at = q.flying ? q.flyPos.clone() : q.ship.toWorld(V3().set(q.pos.x, q.pos.y + 1.1, q.pos.z));
+      pos = kc.from;
+      const want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, kc.at, V3().set(0, 1, 0)));
+      kc.quat.slerp(want, Math.min(1, dt * (kc.t < 0.4 ? 1.5 : 5)));
+      quat = kc.quat;
+      kc.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(2.4 / Math.max(1, pos.distanceTo(kc.at)))), 14, settings.fov);
     } else {
       // knocked out or watching: circle over a ship, or over the whole ring
+      this.killCam = null;
       this.spectateT += dt;
       const focus = p && !p.out && !p.home.out ? p.home : null;
       if (focus) {
@@ -434,7 +449,9 @@ class Game {
     } else this.shake = 0;
     const fw = V3().set(0, 0, -1).applyQuaternion(cam.quaternion);
     this.camYaw = Math.atan2(-fw.x, -fw.z) + Math.PI;
-    const wantFov = p && p.alive && p.input.aim && this.firstPerson() ? C.GUNS[p.gun()].zoom : settings.fov;
+    let wantFov = p && p.alive && p.input.aim && this.firstPerson() ? C.GUNS[p.gun()].zoom : settings.fov;
+    if (this.killCam && this.killCam.fov && (!p || !p.alive)) wantFov = this.killCam.t < 0.5 ? settings.fov : this.killCam.fov;
+    if (p && p.alive) this.killCam = null;
     const fov = cam.fov + (wantFov - cam.fov) * Math.min(1, dt * 14);
     if (Math.abs(fov - cam.fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const scoped = p && p.alive && p.input.aim && this.firstPerson() && C.GUNS[p.gun()].scope && cam.fov < wantFov + 6;
@@ -444,14 +461,21 @@ class Game {
 
   updateGuide(t) {
     const p = this.local;
-    if (!p || !p.alive || !settings.guide) { this.fx.hideGuide(); return; }
-    if (p.manning) { const mm = this.match.cannonMuzzle(p.manning); this.fx.showGuide(mm.pos, mm.dir, t, mm.speed); }
+    if (!p || !p.alive) { this.fx.hideGuide(); this.ghost.visible = this.fixBox.visible = false; return; }
+    if (!settings.guide) this.fx.hideGuide();
+    if (!settings.guide) { /* landing guide switched off */ }
+    else if (p.manning) { const mm = this.match.cannonMuzzle(p.manning); this.fx.showGuide(mm.pos, mm.dir, t, mm.speed); }
     else if (p.inPC) { const mm = this.match.pcMuzzle(p.inPC); this.fx.showGuide(mm.pos, mm.dir, t, mm.speed); }
     else this.fx.hideGuide();
     // plank ghost
     const gh = this.firstPerson() ? this.match.plankGhost(p) : null;
-    this.ghost.visible = !!gh;
-    if (gh) {
+    this.ghost.visible = !!gh && gh.repair == null;
+    this.fixBox.visible = !!gh && gh.repair != null;
+    if (this.fixBox.visible) {
+      this.fixBox.position.copy(gh.ship.toWorld(gh.c));
+      this.fixBox.quaternion.copy(gh.ship.quat);
+      this.fixBox.material.opacity = 0.6 + Math.sin(t * 8) * 0.3;
+    } else if (gh) {
       this.ghost.position.copy(gh.ship.toWorld(gh.c));
       this.ghost.quaternion.copy(gh.ship.quat).multiply(gh.q);
       this.ghost.material.color.set(gh.blocked ? 0xff5040 : 0x7dff8a);
@@ -484,7 +508,9 @@ class Game {
     for (const e of m.events) {
       switch (e.type) {
         case 'fire': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (e.pos.distanceTo(camPos) < 10) this.shake = Math.max(this.shake, 0.25); break;
-        case 'impact': fx.impact(e.pos); audio.crack(e.pos, true); if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
+        case 'impact':
+          if (p && e.by === p.id && e.ship !== p.home.id) this.cannonHit(m.ships[e.ship], e.broken.length);
+          fx.impact(e.pos); audio.crack(e.pos, true); if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
         case 'splash': fx.splash(e.pos, e.big); if (e.big) audio.splash(e.pos, true); break;
         case 'gunshot': fx.gunSmoke(this.muzzleOf(e), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1; break;
         case 'chip': fx.chip(e.pos); audio.knock(e.pos); break;
@@ -493,7 +519,18 @@ class Game {
           fx.redPixels(e.pos, 22, true);
           if (e.by != null) this.addFeed(`${name(e.by)} ${e.cause === 'sea' ? 'knocked' : e.cause === 'shot' ? 'shot' : 'blew up'} ${name(e.id)}${e.cause === 'sea' ? ' overboard' : ''}`);
           else if (e.cause === 'sea') this.addFeed(`${name(e.id)} fell in the sea`);
-          if (p && e.id === p.id) this.shake = 0.3;
+          if (p && e.id === p.id) {
+            this.shake = 0.3;
+            if (e.by != null && !e.out) {
+              // step back and up from where you fell, away from whoever got you
+              const q = m.pirates[e.by];
+              const at = q.flying ? q.flyPos : q.ship.toWorld(new THREE.Vector3(q.pos.x, q.pos.y + 1.1, q.pos.z));
+              const away = e.pos.clone().sub(at).setY(0).normalize();
+              const from = e.pos.clone().addScaledVector(away, 2.2).add(new THREE.Vector3(0, 1.3, 0));
+              if (from.y < 2.5) from.y = 2.5;
+              this.killCam = { by: e.by, t: 0, from, at: e.pos.clone(), quat: W.camera.quaternion.clone(), fov: 0 };
+            }
+          }
           break;
         case 'kegLit': audio.hiss(e.pos, 1.2); if (p && e.ship === p.home.id && e.home !== p.home.id) this.toast('Keg lit on your ship!'); if (p && e.id === p.id) this.toast('Fuse lit! Run!'); break;
         case 'kegDefused': audio.click(); this.addFeed(`${name(e.id)} defused a keg`); break;
@@ -504,6 +541,7 @@ class Game {
         case 'gearBroken': fx.impact(e.pos); if (e.kind === 'platform' && p && e.ship === p.home.id) this.toast('A respawn platform is smashed!'); if (e.kind === 'pcannon' || e.kind === 'rack' || e.kind === 'mast') this.addFeed(`${m.ships[e.ship].name} lost their ${{ pcannon: 'player cannon', rack: 'weapon rack', mast: "crow's nest" }[e.kind]}`); break;
         case 'grab': audio.knock(e.pos); break;
         case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
+        case 'repair': audio.knock(e.pos); fx.dust(e.pos); if (p && e.id === p.id) this.toast('Patched up!'); break;
         case 'rack': if (p && e.id === p.id) this.toast(`Picked up the ${C.GUNS[e.gun].name}`); break;
         case 'denied': if (p && e.id === p.id) this.toast('The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
@@ -533,6 +571,14 @@ class Game {
   }
   toast(text) { const el = $('toast'); el.textContent = text; el.style.opacity = 1; clearTimeout(this.toastT); this.toastT = setTimeout(() => { el.style.opacity = 0; }, 1800); }
   big(text, secs) { const el = $('big'); el.textContent = text; clearTimeout(this.bigT); this.bigT = setTimeout(() => { el.textContent = ''; }, secs * 1000); }
+  // your cannonball landed on another ship
+  cannonHit(ship, broke) {
+    audio.hitConfirm();
+    const el = $('cannonHit');
+    el.innerHTML = `Hit <span style="color:${this.colors[ship.id]}">${ship.name}</span>${broke ? ` <small>${broke} block${broke === 1 ? '' : 's'} smashed</small>` : ''}`;
+    this.hitAt = performance.now();
+    this.hitmark();
+  }
   hitmark() { const el = $('cross'); el.classList.add('hitmark'); clearTimeout(this.hmT); this.hmT = setTimeout(() => el.classList.remove('hitmark'), 150); }
 
   // ---------- HUD ----------
@@ -589,7 +635,8 @@ class Game {
         $('deadCount').textContent = 'Watching the rest of the battle…';
       } else {
         $('deadTitle').textContent = 'Knocked out!';
-        $('deadWhy').textContent = '';
+        const by = this.killCam ? m.pirates[this.killCam.by] : null;
+        $('deadWhy').innerHTML = by ? `by <span style="color:${this.colors[by.home.id]}">${by.name}</span> of ${by.home.name}` : '';
         $('deadCount').textContent = `Back on a respawn platform in ${Math.ceil(p.respawnT)}…`;
       }
     } else dead.classList.add('hidden');
@@ -612,7 +659,7 @@ class Game {
       if (k.state === 'lit' && k.ship === p.ship && Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < 1.7 && Math.abs(k.pos.y - p.pos.y) < 1.3) return `Hold <kbd>F</kbd> to defuse: stand still! (${Math.max(0, k.fuse).toFixed(1)}s)`;
     }
     const tgt = m.useTarget(p);
-    const plank = p.planks > 0 ? ' &nbsp; <kbd>R</kbd> put down a plank' : '';
+    const plank = p.planks > 0 ? (m.crackedTarget(p) >= 0 ? ' &nbsp; <kbd>R</kbd> fix this cracked block' : ' &nbsp; <kbd>R</kbd> put down a plank') : '';
     if (p.keg) return (tgt && tgt.kind === 'pcannonKeg' ? '<kbd>E</kbd> climb into the player cannon with the keg' : '<kbd>F</kbd> light the keg &nbsp; <kbd>E</kbd> put it down');
     if (!tgt) return plank.replace(' &nbsp; ', '');
     const t = tgt.thing;
@@ -630,6 +677,13 @@ class Game {
 
   updateLiveHud(t) {
     const m = this.match, p = this.local;
+    // cannon hit text: pops in, holds, drifts up and fades
+    const ch = $('cannonHit'), age = this.hitAt ? (performance.now() - this.hitAt) / 1000 : 9;
+    if (age < 1.3) {
+      const a = age < 0.12 ? age / 0.12 : age > 0.95 ? 1 - (age - 0.95) / 0.35 : 1;
+      const sc = age < 0.12 ? 0.9 + age : age < 0.25 ? 1.02 - (age - 0.12) * 0.15 : 1;
+      ch.style.opacity = a; ch.style.transform = `translate(-50%, ${-Math.max(0, age - 0.95) * 30}px) scale(${sc})`;
+    } else if (ch.style.opacity !== '0') ch.style.opacity = 0;
     // keg warning: a lit keg on your own ship
     const lit = p ? m.ships.map(s => s.keg).find(k => k.state === 'lit' && k.ship === p.home) : null;
     $('vignette').style.opacity = lit && m.state === 'play' ? (0.55 + Math.sin(t * 8) * 0.35) : 0;
