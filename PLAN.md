@@ -65,6 +65,7 @@ The agreed design, from the brainstorm on 29 November 2026.
 ## Look and screens
 - Home screen: the hand-made wooden board style (`home-signpost.html`). Wood-grain boards with nails and burnt-in pirate lettering, a red "Set sail" board, a chalkboard for join codes, and a pinned note for your record. No emoji icons
 - Loading screen: the draft in `loading.html`
+- In-game HUD: the draft in `hud.html`. In 4- and 6-ship games the top shows a small health board for every ship (your ship outlined in gold, ships that are out greyed)
 
 ## Still to build
 - Controls, menus and HUD
