@@ -18,6 +18,7 @@ The agreed design, from the brainstorm on 29 November 2026.
 | 6 | 2 | 1 | 1 |
 
 - Bots fill any empty spots
+- **Ship size:** smaller ships when there are more of them. Full size (about 22 m) for 2 ships, about three-quarters for 4, about two-thirds for 6. The ring is tighter to match
 - **Layout:** the ships sit in a ring, side-on to the middle, with their cannon side facing inwards. With 2 ships it's the face-off it is now. Cannons swing wider so you can pick which ship to aim at
 - Online play: private games you join with a code, and public games anyone can join
 - Time limit: **10 minutes**. When it runs out, the least-damaged ship wins
