@@ -30,7 +30,40 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0c3550}
 .name .n{font-size:28px;font-weight:700;background:rgba(10,20,30,.6);padding:4px 14px;border-radius:10px}
 .name .e{font-size:17px;margin-top:6px;opacity:.9}
 .foot{position:absolute;left:5vw;bottom:14px;font-size:15px;opacity:.7}
-</style></head><body>
+</style>
+<style id="styleA">
+/* A: wooden signboards with nails and rope */
+body.sA .btn{background:repeating-linear-gradient(0deg,#8a5a30 0 13px,#7a4d27 13px 14px),#8a5a30;border:3px solid #3b2414;border-radius:4px;box-shadow:inset 0 2px 0 rgba(255,220,160,.25),inset 0 -3px 0 rgba(0,0,0,.25),0 6px 0 #2a180c,0 10px 18px rgba(0,0,0,.45);position:relative;transform:rotate(-.6deg)}
+body.sA .row2 .btn:nth-child(2),body.sA .small .btn:nth-child(2){transform:rotate(.7deg)}
+body.sA .btn::before,body.sA .btn::after{content:'';position:absolute;top:7px;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#d8d8d8,#555);box-shadow:0 0 0 1px #222}
+body.sA .btn::before{left:7px}body.sA .btn::after{right:7px}
+body.sA .btn.play{background:repeating-linear-gradient(0deg,#e8b43c 0 15px,#d39d28 15px 16px);border-color:#5a3407;color:#3b1f08}
+body.sA .join input{border-radius:4px;border:3px solid #3b2414;background:#f1dfb6}
+</style>
+<style id="styleB">
+/* B: parchment scrolls with red wax-seal icons */
+body.sB .btn{background:linear-gradient(90deg,#d9c08f,#f4e6c4 12%,#f7ebcf 50%,#f4e6c4 88%,#d9c08f);color:#3b2414;text-shadow:none;border:none;border-radius:6px;box-shadow:0 0 0 2px #a07a44,0 6px 14px rgba(0,0,0,.45);position:relative;padding-left:12px}
+body.sB .btn::before,body.sB .btn::after{content:'';position:absolute;top:-4px;bottom:-4px;width:12px;background:linear-gradient(90deg,#8a6234,#c9a26a,#8a6234);border-radius:6px;box-shadow:0 2px 4px rgba(0,0,0,.4)}
+body.sB .btn::before{left:-7px}body.sB .btn::after{right:-7px}
+body.sB .btn small{color:#6b4a24;opacity:1}
+body.sB .btn .ic{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#e0574a,#9e1f17 70%);box-shadow:0 2px 3px rgba(0,0,0,.4),inset 0 -2px 3px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-size:21px;flex:none}
+body.sB .btn.play{background:linear-gradient(90deg,#e9c66e,#ffe7a3 15%,#fff1c4 50%,#ffe7a3 85%,#e9c66e);box-shadow:0 0 0 3px #b8862a,0 8px 18px rgba(0,0,0,.5)}
+body.sB .small .btn{padding-left:12px}
+body.sB .join input{border:none;box-shadow:0 0 0 2px #a07a44;border-radius:6px}
+</style>
+<style id="styleC">
+/* C: dark navy glass with gold rope trim, like a captain's chart room */
+body.sC .btn{background:linear-gradient(180deg,rgba(18,42,68,.92),rgba(8,24,42,.92));border:2px solid #d9a632;border-radius:999px;box-shadow:0 0 0 4px rgba(217,166,50,.18),0 8px 18px rgba(0,0,0,.5);padding-left:10px}
+body.sC .btn .ic{width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#d99a1e 60%,#8a5a12);display:flex;align-items:center;justify-content:center;font-size:20px;flex:none;box-shadow:0 0 0 2px #7a4a12}
+body.sC .btn small{color:#9cc6e8;opacity:1}
+body.sC .btn.play{background:linear-gradient(180deg,#ffd660,#e09a1c);border-color:#fff1b0;color:#2a1606}
+body.sC .btn.play .ic{background:#2a1606;box-shadow:none}
+body.sC .btn.play small{color:#5a3407}
+body.sC .small .btn{padding-left:16px}
+body.sC .join input{border-radius:999px;border:2px solid #d9a632;background:rgba(8,24,42,.9);color:#ffe9b0;padding-left:18px}
+</style>
+<script>document.addEventListener('DOMContentLoaded',()=>{const v=new URLSearchParams(location.search).get('style');if(v)document.body.classList.add('s'+v);});</script>
+</head><body>
 <div id="bg"></div><div class="shade"></div>
 <div class="ui">
   <div class="left">
