@@ -1,179 +1,169 @@
-// The ship is built from blocks on a grid. This file knows how the ship is shaped,
+// A ship is built from blocks on a grid. This file knows the ship's shape and layout,
 // which blocks are still there, and answers questions like "is there floor here?".
-// Ship-local space: x along the ship (bow at +x), y up from the keel, z across
-// (+z is the side that faces the enemy, where the cannons are).
-import { CELL, NX, NY, NZ, DECK_J, QUARTER_I, FORE_I, CANNON_I } from './config.js';
+// Ship-local space: x along the ship (bow at +x), y up from the flat bottom, z across
+// (+z is the side that faces the middle of the ring, where the cannons are).
+import { CELL, NY, DECK_J } from './config.js';
 
-export const EMPTY = 0, HULL = 1, DECK = 2, RAIL = 3, TRIM = 4, STAIR = 5;
-const MAX_HP = { [HULL]: 2, [DECK]: 2, [RAIL]: 1, [TRIM]: 2, [STAIR]: 2 };
+export const EMPTY = 0, HULL = 1, DECK = 2, RAIL = 3, TRIM = 4, STAIR = 5, FLOOR = 6;
+const MAX_HP = { [HULL]: 2, [DECK]: 2, [RAIL]: 1, [TRIM]: 2, [STAIR]: 3, [FLOOR]: 3 };
 
-export const idx = (i, j, k) => (j * NZ + k) * NX + i;
-export const cellCenter = (i, j, k, out) => {
-  out.x = (i + 0.5) * CELL - NX * CELL / 2;
-  out.y = (j + 0.5) * CELL;
-  out.z = (k + 0.5) * CELL - NZ * CELL / 2;
-  return out;
-};
-export const toCell = (x, y, z) => [
-  Math.floor((x + NX * CELL / 2) / CELL),
-  Math.floor(y / CELL),
-  Math.floor((z + NZ * CELL / 2) / CELL),
-];
-export const inGrid = (i, j, k) => i >= 0 && i < NX && j >= 0 && j < NY && k >= 0 && k < NZ;
-
-// half width of the hull (in blocks) at slice i, layer j
-function halfWidth(i, j) {
-  const t = (i + 0.5) / NX;                 // 0 = stern, 1 = bow
-  let sx;
-  if (t < 0.62) sx = 1 - Math.pow((0.62 - t) / 0.62, 3) * 0.28;
-  else sx = Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.62) / 0.4, 2)));
-  const top = Math.min(j, DECK_J);
-  // a V-shaped hull: narrow keel, wide at the deck
-  const sy = 0.16 + 0.84 * Math.pow(top / DECK_J, 0.55);
-  return (NZ / 2) * sx * sy;
-}
-
-// surface layer (the layer of the floor block) for each slice: quarterdeck, main deck, forecastle
-export function floorLayer(i) {
-  if (i < QUARTER_I) return DECK_J + 2;
-  if (i >= FORE_I) return DECK_J + 1;
-  return DECK_J;
-}
-
-export function isCannonPort(i) {
-  return CANNON_I.some(c => i === c || i === c + 1);
+// Where everything goes on a ship of a given size.
+export function shipSpec(nx, nz, cannons) {
+  const quarterI = Math.round(nx * 0.2);
+  const foreI = Math.round(nx * 0.84);
+  const hatchI0 = Math.round(nx * 0.44);
+  const mid = nz / 2;
+  const spec = {
+    nx, nz, quarterI, foreI,
+    hatch: { i0: hatchI0, i1: hatchI0 + DECK_J - 1, k0: mid - 2, k1: mid + 1 },   // inclusive; stairs fill it
+    masts: [Math.round(nx * 0.33), Math.round(nx * 0.7)],
+    cannonI: [],
+    pcannon: { i: nx - 5, k: nz - 4 },
+    barrels: [{ i: Math.round(nx * 0.25), k: 2 }, { i: Math.round(nx * 0.66), k: nz - 3 }],
+    kegSpot: { i: Math.round(nx * 0.6), k: 2 },
+    rack: { i: Math.round(nx * 0.75), k: 2 },
+    platforms: [
+      { i: Math.max(2, Math.round(quarterI * 0.45)), k: mid },          // quarterdeck
+      { i: Math.round(nx * 0.27), k: 4 },                              // main deck
+      { i: Math.round(nx * 0.2), k: mid },                             // hold
+      { i: foreI + 1, k: Math.round(nz * 0.38) },                      // forecastle
+    ],
+  };
+  // cannons evenly spread along the main deck on the inward side
+  const a = quarterI + 2, b = foreI - 4;
+  for (let n = 0; n < cannons; n++) {
+    let i = Math.round(a + (b - a) * (cannons === 1 ? 0.5 : n / (cannons - 1)));
+    spec.cannonI.push(i);
+  }
+  return spec;
 }
 
 export class ShipGrid {
-  constructor() {
-    this.type = new Uint8Array(NX * NY * NZ);     // original layout
-    this.hp = new Uint8Array(NX * NY * NZ);       // 0 = gone
-    this.cells = [];                              // list of original block indices
+  constructor(spec) {
+    this.spec = spec;
+    this.nx = spec.nx; this.nz = spec.nz; this.ny = NY;
+    const N = this.nx * this.ny * this.nz;
+    this.type = new Uint8Array(N);
+    this.hp = new Uint8Array(N);
+    this.cells = [];
     this.build();
-    this.total = this.cells.length;
-    this.version = 0;                             // bumps whenever a block changes
+    this.total = 0;
+    for (const n of this.cells) if (this.counts(n)) this.total++;
+    this.version = 0;
+  }
+
+  idx(i, j, k) { return (j * this.nz + k) * this.nx + i; }
+  ijk(n) { const nx = this.nx, nz = this.nz; return [n % nx, Math.floor(n / (nx * nz)), Math.floor(n / nx) % nz]; }
+  center(i, j, k, out) {
+    out.x = (i + 0.5) * CELL - this.nx * CELL / 2;
+    out.y = (j + 0.5) * CELL;
+    out.z = (k + 0.5) * CELL - this.nz * CELL / 2;
+    return out;
+  }
+  toCell(x, y, z) {
+    return [Math.floor((x + this.nx * CELL / 2) / CELL), Math.floor(y / CELL), Math.floor((z + this.nz * CELL / 2) / CELL)];
+  }
+  inGrid(i, j, k) { return i >= 0 && i < this.nx && j >= 0 && j < this.ny && k >= 0 && k < this.nz; }
+  colX(i) { return (i + 0.5) * CELL - this.nx * CELL / 2; }
+  colZ(k) { return (k + 0.5) * CELL - this.nz * CELL / 2; }
+
+  // half width of the hull (in blocks) at slice i, layer j: flat bottom, nearly straight sides
+  halfWidth(i, j) {
+    const t = (i + 0.5) / this.nx;
+    let sx;
+    if (t < 0.14) sx = 0.82 + 0.18 * (t / 0.14);
+    else if (t < 0.62) sx = 1;
+    else sx = Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.62) / 0.4, 2)));
+    const sy = 0.86 + 0.14 * Math.min(1, j / DECK_J);
+    return (this.nz / 2) * sx * sy;
+  }
+  floorLayer(i) {
+    if (i < this.spec.quarterI) return DECK_J + 2;
+    if (i >= this.spec.foreI) return DECK_J + 1;
+    return DECK_J;
+  }
+  // the deck opening is one block wider than the stairs on each side, for head room
+  inHatch(i, k) { const h = this.spec.hatch; return i >= h.i0 && i <= h.i1 && k >= h.k0 - 1 && k <= h.k1 + 1; }
+  isPort(i, k) {
+    if (k < this.nz / 2) return false;
+    if (this.spec.cannonI.some(c => i === c || i === c + 1)) return true;
+    const pc = this.spec.pcannon;
+    return Math.abs(i - pc.i) <= 1;
   }
 
   build() {
-    const T = this.type;
+    const T = this.type, nx = this.nx, nz = this.nz;
     const inside = (i, j, k) => {
-      if (i < 0 || i >= NX) return false;
-      const hw = halfWidth(i, j);
-      const kc = k + 0.5 - NZ / 2;
-      return Math.abs(kc) < hw;
+      if (i < 0 || i >= nx || j < 0) return false;
+      return Math.abs(k + 0.5 - nz / 2) < this.halfWidth(i, j);
     };
-    for (let i = 0; i < NX; i++) {
-      const fl = floorLayer(i);
+    for (let i = 0; i < nx; i++) {
+      const fl = this.floorLayer(i);
       for (let j = 0; j <= fl; j++) {
-        for (let k = 0; k < NZ; k++) {
+        for (let k = 0; k < nz; k++) {
           if (!inside(i, j, k)) continue;
           let t = EMPTY;
-          if (j === fl) t = DECK;
-          else if (j > DECK_J) t = DECK;      // the raised decks are solid wood
-          else if (j === DECK_J) t = DECK;
+          if (j === 0) t = FLOOR;
+          else if (j === fl || j === DECK_J) t = this.inHatch(i, k) && j === DECK_J ? EMPTY : DECK;
           else {
-            // shell only: bottom, sides and end caps
-            const edge = !inside(i, j, k - 1) || !inside(i, j, k + 1) ||
-                         !inside(i - 1, j, k) || !inside(i + 1, j, k) || j === 0 ||
-                         !inside(i, j - 1, k);
+            const edge = !inside(i, j, k - 1) || !inside(i, j, k + 1) || !inside(i - 1, j, k) || !inside(i + 1, j, k);
             if (edge) t = (j === DECK_J - 1) ? TRIM : HULL;
           }
-          T[idx(i, j, k)] = t;
+          if (t) T[this.idx(i, j, k)] = t;
         }
       }
-      // rails round the edge of each floor, two blocks high
-      for (let k = 0; k < NZ; k++) {
+      // rails round each floor edge, two blocks high, with gaps for the guns
+      for (let k = 0; k < nz; k++) {
         if (!inside(i, fl, k)) continue;
-        const edge = !inside(i, fl, k - 1) || !inside(i, fl, k + 1) ||
-                     !inside(i - 1, Math.min(fl, DECK_J), k) || !inside(i + 1, Math.min(fl, DECK_J), k);
+        const ref = Math.min(fl, DECK_J);
+        const edge = !inside(i, fl, k - 1) || !inside(i, fl, k + 1) || !inside(i - 1, ref, k) || !inside(i + 1, ref, k);
         if (!edge) continue;
-        const port = fl === DECK_J && k >= NZ / 2 && isCannonPort(i);
-        for (let r = 1; r <= 2; r++) {
-          if (port) continue;             // open gap so the cannon can poke through
-          if (fl + r < NY) T[idx(i, fl + r, k)] = RAIL;
-        }
+        if (this.isPort(i, k) && (fl === DECK_J || i === this.spec.pcannon.i || Math.abs(i - this.spec.pcannon.i) <= 1)) continue;
+        for (let r = 1; r <= 2; r++) if (fl + r < NY) T[this.idx(i, fl + r, k)] = RAIL;
       }
     }
-    // a step up onto the quarterdeck and onto the forecastle
-    for (let k = 5; k < NZ - 5; k++) {
-      T[idx(QUARTER_I, DECK_J + 1, k)] = STAIR;
-      T[idx(FORE_I - 1, DECK_J + 1, k)] = STAIR;
+    // steps up onto the quarterdeck (two blocks) and the forecastle (one block)
+    for (let k = Math.round(nz * 0.3); k < Math.round(nz * 0.7); k++) {
+      T[this.idx(this.spec.quarterI, DECK_J + 1, k)] = STAIR;
     }
-    // inner faces of the raised decks get no rails where they meet the main deck
-    for (let k = 0; k < NZ; k++) {
-      for (let r = 1; r <= 2; r++) {
-        const a = idx(QUARTER_I - 1, DECK_J + 2 + r, k);
-        if (T[a] === RAIL && k > 2 && k < NZ - 3) T[a] = EMPTY;
-        const b = idx(FORE_I, DECK_J + 1 + r, k);
-        if (T[b] === RAIL && k > 2 && k < NZ - 3) T[b] = EMPTY;
-      }
+    // stairs down through the hatch into the hold, going towards the bow
+    const h = this.spec.hatch;
+    for (let s = 0; s < DECK_J - 1; s++) {
+      const i = h.i0 + s, top = DECK_J - 1 - s;
+      for (let k = h.k0; k <= h.k1; k++) for (let j = 1; j <= top; j++) T[this.idx(i, j, k)] = STAIR;
     }
-    for (let n = 0; n < T.length; n++) {
-      if (T[n] !== EMPTY) { this.cells.push(n); this.hp[n] = MAX_HP[T[n]]; }
-    }
+    for (let n = 0; n < T.length; n++) if (T[n]) { this.cells.push(n); this.hp[n] = MAX_HP[T[n]]; }
   }
 
-  reset() {
-    for (const n of this.cells) this.hp[n] = MAX_HP[this.type[n]];
-    this.version++;
-  }
+  // blocks that count towards ship health (not the bottom floor or the stairs)
+  counts(n) { const t = this.type[n]; return t && t !== FLOOR && t !== STAIR; }
 
-  solid(i, j, k) {
-    if (!inGrid(i, j, k)) return false;
-    return this.hp[idx(i, j, k)] > 0;
-  }
-  solidAt(x, y, z) {
-    const [i, j, k] = toCell(x, y, z);
-    return this.solid(i, j, k);
-  }
+  reset() { for (const n of this.cells) this.hp[n] = MAX_HP[this.type[n]]; this.version++; }
+  solid(i, j, k) { return this.inGrid(i, j, k) && this.hp[this.idx(i, j, k)] > 0; }
+  solidAt(x, y, z) { const [i, j, k] = this.toCell(x, y, z); return this.solid(i, j, k); }
   maxHp(n) { return MAX_HP[this.type[n]] || 0; }
 
-  // Damage one block; returns true if it broke.
   damage(n, amount) {
     if (this.hp[n] === 0) return false;
     this.hp[n] = Math.max(0, this.hp[n] - amount);
     this.version++;
     return this.hp[n] === 0;
   }
-  restore(n) {
-    if (!this.type[n]) return false;
-    this.hp[n] = this.maxHp(n);
-    this.version++;
-    return true;
-  }
 
-  // A broken block can be repaired when it touches a block that's still there.
-  repairable(n) {
-    if (!this.type[n] || this.hp[n] === this.maxHp(n)) return false;
-    if (this.hp[n] > 0) return true;
-    const i = n % NX, k = Math.floor(n / NX) % NZ, j = Math.floor(n / (NX * NZ));
-    return this.solid(i + 1, j, k) || this.solid(i - 1, j, k) || this.solid(i, j + 1, k) ||
-           this.solid(i, j - 1, k) || this.solid(i, j, k + 1) || this.solid(i, j, k - 1);
-  }
-
-  // Blocks no longer joined to the keel fall off. Returns the indices that came loose.
+  // Blocks no longer joined to the bottom fall off. Returns the indices that came loose.
   looseBlocks() {
     const seen = new Uint8Array(this.hp.length);
     const q = [];
-    for (let i = 0; i < NX; i++) for (let k = 0; k < NZ; k++) {
-      const n = idx(i, 0, k);
-      if (this.hp[n] > 0) { seen[n] = 1; q.push(n); }
-    }
-    // also anchor everything at the lowest hull layers so a fully holed bottom doesn't drop the ship
-    for (let i = 0; i < NX; i++) for (let k = 0; k < NZ; k++) {
-      const n = idx(i, 1, k);
-      if (this.hp[n] > 0 && !seen[n]) { seen[n] = 1; q.push(n); }
-    }
-    const S = NX * NZ;
+    const nx = this.nx, nz = this.nz, S = nx * nz;
+    for (let n = 0; n < S; n++) if (this.hp[n] > 0) { seen[n] = 1; q.push(n); }
     while (q.length) {
       const n = q.pop();
-      const i = n % NX;
+      const i = n % nx, k = Math.floor(n / nx) % nz;
       const nb = [];
       if (i > 0) nb.push(n - 1);
-      if (i < NX - 1) nb.push(n + 1);
-      const k = Math.floor(n / NX) % NZ;
-      if (k > 0) nb.push(n - NX);
-      if (k < NZ - 1) nb.push(n + NX);
+      if (i < nx - 1) nb.push(n + 1);
+      if (k > 0) nb.push(n - nx);
+      if (k < nz - 1) nb.push(n + nx);
       if (n >= S) nb.push(n - S);
       if (n + S < this.hp.length) nb.push(n + S);
       for (const m of nb) if (!seen[m] && this.hp[m] > 0) { seen[m] = 1; q.push(m); }
@@ -185,22 +175,16 @@ export class ShipGrid {
     return loose;
   }
 
-  // Floor height (top surface, ship-local y) under column (i,k) at or below layer jMax,
-  // or -1 if there is no floor (a hole down to the sea).
-  floorTop(i, k, jMax = NY - 1) {
-    if (i < 0 || i >= NX || k < 0 || k >= NZ) return -1;
-    for (let j = Math.min(jMax, NY - 1); j >= DECK_J - 1; j--) {
-      if (this.hp[idx(i, j, k)] > 0) {
-        if (!this.solid(i, j + 1, k) && !this.solid(i, j + 2, k) && !this.solid(i, j + 3, k)) return (j + 1) * CELL;
-        return -2;  // blocked (wall or rail)
-      }
-    }
-    return -1;
+  intactCount() {
+    let c = 0;
+    for (const n of this.cells) if (this.hp[n] > 0 && this.counts(n)) c++;
+    return c;
   }
 
-  intactFraction() {
-    let c = 0;
-    for (const n of this.cells) if (this.hp[n] > 0) c++;
-    return c / this.total;
+  // a node you can stand on: solid block with room for a pirate above
+  standable(i, j, k) {
+    if (!this.solid(i, j, k)) return false;
+    for (let h = 1; h <= 4; h++) if (this.solid(i, j + h, k)) return false;
+    return true;
   }
 }

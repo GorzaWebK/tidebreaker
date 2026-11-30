@@ -1,303 +1,511 @@
 // Computer pirates. They fill every crew spot that isn't a real player.
-// Each bot gets a job from its team (man a cannon or patch the hull),
-// walks there across whatever deck is left, and does it.
+// Each ship's bots share out jobs (cannons, planks, raids, defence) and walk
+// there across whatever is left of the decks and the hold.
 import * as THREE from 'three';
 import * as C from './config.js';
-import { idx, cellCenter, HULL, TRIM, DECK, RAIL } from './shipgrid.js';
-import { CANNON_SPEED, GRAVITY_BALL } from './config.js';
+import { HULL, DECK, RAIL, TRIM } from './shipgrid.js';
+import { waveHeight } from './waves.js';
 
-const { CELL, NX, NZ, DECK_J } = C;
-const colX = i => (i + 0.5) * CELL - NX * CELL / 2;
-const colZ = k => (k + 0.5) * CELL - NZ * CELL / 2;
-const colOf = v => [Math.floor(v.x / CELL + NX / 2), Math.floor(v.z / CELL + NZ / 2)];
+const { CELL, DECK_J } = C;
+const V = () => new THREE.Vector3();
 
-// ---------- navigation over the deck ----------
+// ---------------- navigation (3D: decks, hold, stairs) ----------------
 const navCache = new WeakMap();
+function gearKey(ship) { return ship.gear.map(g => g.broken ? 1 : 0).join('') + ship.keg.state[0]; }
+
 function nav(ship) {
+  const key = ship.grid.version + ':' + gearKey(ship);
   let c = navCache.get(ship);
-  if (c && c.version === ship.grid.version && c.cannonKey === cannonKey(ship)) return c;
-  const tops = new Float32Array(NX * NZ);
-  for (let i = 0; i < NX; i++) for (let k = 0; k < NZ; k++) {
-    let t = ship.grid.floorTop(i, k);
-    // keep away from cannons and masts
-    const x = colX(i), z = colZ(k);
-    for (const cn of ship.cannons) if (!cn.broken && Math.abs(x - cn.pivot.x) < 0.7 && Math.abs(z - cn.pivot.z) < 0.8) t = -2;
-    for (const m of ship.masts) if (!m.fallen && Math.hypot(x - m.x, z) < 0.6) t = -2;
-    tops[i + k * NX] = t;
+  if (c && c.key === key) return c;
+  const g = ship.grid;
+  const ok = new Uint8Array(g.nx * g.ny * g.nz);
+  for (let j = 0; j < g.ny - 1; j++) for (let k = 0; k < g.nz; k++) for (let i = 0; i < g.nx; i++) {
+    if (!g.standable(i, j, k)) continue;
+    const x = g.colX(i), z = g.colZ(k), y = (j + 1) * CELL;
+    let blocked = false;
+    for (const o of ship.gear) {
+      if (o.broken || o.r === 0) continue;
+      if (o.kind !== 'mast' && Math.abs(o.pos.y - y) > 0.3) continue;
+      if (Math.hypot(x - o.pos.x, z - o.pos.z) < o.r + 0.3) { blocked = true; break; }
+    }
+    if (!blocked) ok[g.idx(i, j, k)] = 1;
   }
-  c = { version: ship.grid.version, cannonKey: cannonKey(ship), tops };
+  c = { key, ok };
   navCache.set(ship, c);
   return c;
 }
-function cannonKey(ship) { return ship.cannons.map(c => c.broken ? 1 : 0).join('') + ship.masts.map(m => m.fallen ? 1 : 0).join(''); }
 
-function walkable(tops, i, k) { return i >= 0 && i < NX && k >= 0 && k < NZ && tops[i + k * NX] > 0; }
-
-// breadth-first search from (si,sk) to the first column where goal(i,k) is true
-function findPath(ship, si, sk, goal, maxLen = 2000) {
-  const { tops } = nav(ship);
-  if (!walkable(tops, si, sk)) {
-    // standing somewhere odd (on a rail, mid-jump): start from the nearest walkable column
-    let best = null, bd = 99;
-    for (let di = -2; di <= 2; di++) for (let dk = -2; dk <= 2; dk++) {
-      if (walkable(tops, si + di, sk + dk) && Math.hypot(di, dk) < bd) { bd = Math.hypot(di, dk); best = [si + di, sk + dk]; }
-    }
-    if (!best) return null;
-    [si, sk] = best;
+function nodeAt(ship, pos) {
+  const g = ship.grid, { ok } = nav(ship);
+  const [i, j0, k] = g.toCell(pos.x, pos.y - 0.1, pos.z);
+  let best = -1, bd = 99;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -2; di <= 2; di++) for (let dk = -2; dk <= 2; dk++) {
+    const ii = i + di, jj = j0 + dj, kk = k + dk;
+    if (!g.inGrid(ii, jj, kk) || !ok[g.idx(ii, jj, kk)]) continue;
+    const d = Math.abs(di) + Math.abs(dk) + Math.abs(dj) * 2;
+    if (d < bd) { bd = d; best = g.idx(ii, jj, kk); }
   }
-  const prev = new Int32Array(NX * NZ).fill(-1);
-  const start = si + sk * NX;
-  prev[start] = start;
+  return best;
+}
+
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+// breadth-first search to the first node where goal(i,j,k) is true
+function findPath(ship, from, goal, maxNodes = 6000) {
+  const g = ship.grid, { ok } = nav(ship);
+  const start = nodeAt(ship, from);
+  if (start < 0) return null;
+  const prev = new Map([[start, start]]);
   const q = [start];
   let head = 0, found = -1;
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-  while (head < q.length && head < maxLen) {
+  while (head < q.length && head < maxNodes) {
     const cur = q[head++];
-    const i = cur % NX, k = (cur / NX) | 0;
-    if (goal(i, k)) { found = cur; break; }
-    const t0 = tops[cur];
-    for (const [di, dk] of dirs) {
-      const ni = i + di, nk = k + dk;
-      if (!walkable(tops, ni, nk)) continue;
-      if (di && dk && (!walkable(tops, i + di, k) || !walkable(tops, i, k + dk))) continue;
-      const n = ni + nk * NX;
-      if (prev[n] !== -1) continue;
-      if (Math.abs(tops[n] - t0) > CELL + 0.01) continue;
-      prev[n] = cur;
-      q.push(n);
+    const [i, j, k] = g.ijk(cur);
+    if (goal(i, j, k)) { found = cur; break; }
+    for (const [di, dk] of DIRS) {
+      for (const dj of [0, 1, -1]) {
+        const ni = i + di, nj = j + dj, nk = k + dk;
+        if (!g.inGrid(ni, nj, nk)) continue;
+        const n = g.idx(ni, nj, nk);
+        if (!ok[n] || prev.has(n)) continue;
+        if (di && dk && (!ok[g.idx(i + di, j, k)] || !ok[g.idx(i, j, k + dk)])) continue;
+        // climbing up a block needs headroom where we start
+        if (dj === 1 && g.solid(i, j + 5, k)) continue;
+        prev.set(n, cur); q.push(n);
+        break;
+      }
     }
   }
   if (found < 0) return null;
   const path = [];
-  for (let n = found; n !== start; n = prev[n]) path.push([n % NX, (n / NX) | 0]);
+  for (let n = found; n !== start; n = prev.get(n)) path.push(n);
   path.reverse();
   return path;
 }
 
-// ---------- team jobs ----------
-function teamJobs(match, team) {
-  const ship = match.ships[team];
-  const g = ship.grid;
-  let leaks = ship.leaks, holes = 0;
-  for (const n of g.cells) if (g.hp[n] === 0 && g.type[n] === DECK && g.repairable(n)) holes++;
-  const broken = ship.cannons.filter(c => c.broken).length;
-  const bots = match.pirates.filter(p => p.team === team && p.isBot && p.alive);
-  let repairers = 0;
-  if (leaks > 0) repairers = Math.min(2, 1 + Math.floor(leaks / 8));
-  else if (holes > 3 || broken > 0) repairers = 1;
-  if (ship.water > 0.6 && leaks > 0) repairers++;
-  repairers = Math.min(repairers, Math.max(0, bots.length - 1));
-  // keep bots on the jobs they already have where possible
-  const freeCannons = ship.cannons.filter(c => !c.broken && !(c.manner && !c.manner.isBot));
-  bots.sort((a, b) => (a.brain?.role === 'repair' ? -1 : 0) - (b.brain?.role === 'repair' ? -1 : 0));
-  let r = 0;
-  const taken = new Set();
-  for (const p of bots) {
-    const br = p.brain || (p.brain = new Brain());
-    if (r < repairers) { br.setRole('repair', null); r++; continue; }
-    // stay on my cannon if it's still fine
-    let c = br.cannon && freeCannons.includes(br.cannon) && !taken.has(br.cannon) ? br.cannon : null;
-    if (!c) {
-      let bd = Infinity;
-      for (const fc of freeCannons) {
-        if (taken.has(fc)) continue;
-        const d = Math.hypot(fc.pivot.x - p.pos.x, fc.pivot.z - p.pos.z);
-        if (d < bd) { bd = d; c = fc; }
-      }
-    }
-    if (c) { taken.add(c); br.setRole('gun', c); }
-    else br.setRole('repair', null);
-  }
+// ---------------- ballistics ----------------
+function solveArc(from, to, v, g, high = false) {
+  const d = V().subVectors(to, from);
+  const x = Math.hypot(d.x, d.z), y = d.y;
+  const disc = v ** 4 - g * (g * x * x + 2 * y * v * v);
+  if (disc < 0) return null;
+  const pitch = Math.atan((v * v + (high ? 1 : -1) * Math.sqrt(disc)) / (g * x));
+  return V().set(d.x / x * Math.cos(pitch), Math.sin(pitch), d.z / x * Math.cos(pitch));
 }
 
+// ---------------- brains ----------------
 class Brain {
-  constructor() {
-    this.role = null; this.cannon = null; this.path = null; this.pathT = 0;
-    this.aim = null; this.aimHold = 0; this.stuckT = 0; this.lastPos = new THREE.Vector3();
-    this.useCool = 0; this.idleT = 0;
-  }
-  setRole(role, cannon) {
-    if (role !== this.role || cannon !== this.cannon) { this.path = null; this.aim = null; }
-    this.role = role; this.cannon = cannon;
+  constructor() { this.role = 'guard'; this.job = null; this.path = null; this.pathT = 0; this.stuckT = 0; this.last = V(); this.aim = null; this.hold = 0; this.useCool = 0; this.target = null; this.seeT = 0; this.raidShip = null; }
+  set(role, job = null) {
+    if (role !== this.role || job !== this.job) { this.path = null; this.aim = null; this.hold = 0; }
+    this.role = role; this.job = job;
   }
 }
 
 export class BotDirector {
-  constructor(match) { this.match = match; this.jobT = 0; }
+  constructor(match) { this.match = match; this.planT = 0; }
 
   update(dt) {
     const m = this.match;
-    this.jobT -= dt;
-    if (this.jobT <= 0) { this.jobT = 1; for (const t of C.TEAMS) teamJobs(m, t); }
+    this.planT -= dt;
+    if (this.planT <= 0) { this.planT = 0.8; for (const s of m.ships) if (!s.out) this.plan(s); }
+    const diff = C.DIFFICULTY[m.difficulty] || C.DIFFICULTY.normal;
     for (const p of m.pirates) {
       if (!p.isBot) continue;
       const inp = p.input;
-      inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.repair = false; inp.use = false;
-      if (!p.alive || m.state === 'over') { if (p.brain) p.brain.path = null; continue; }
+      inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.use = inp.alt = inp.place = false;
+      if (!p.alive || m.state !== 'play' || p.flying) { if (p.brain) p.brain.path = null; continue; }
       const br = p.brain || (p.brain = new Brain());
-      if (!br.role) teamJobs(m, p.team);
       br.useCool -= dt;
-      if (br.role === 'gun' && br.cannon) this.gunner(p, br, dt);
-      else this.repairer(p, br, dt);
+      // shoot back at anyone close who's an enemy, unless busy on a gun or carrying the keg
+      if (!p.manning && !p.inPC && !p.keg && br.role !== 'defuse') {
+        if (this.shootIfSeen(p, br, dt, diff, br.role === 'guard' || br.role === 'board' ? 60 : 14)) continue;
+      }
+      switch (br.role) {
+        case 'gun': this.gunner(p, br, dt, diff); break;
+        case 'repair': this.repairer(p, br, dt); break;
+        case 'raid': this.raider(p, br, dt, diff); break;
+        case 'defuse': this.defuser(p, br, dt); break;
+        case 'board': this.boarder(p, br, dt, diff); break;
+        default: this.guard(p, br, dt, diff);
+      }
     }
   }
 
-  // walk along a path; returns true once at the end
+  // share out jobs on one ship
+  plan(s) {
+    const m = this.match;
+    const diff = C.DIFFICULTY[m.difficulty] || C.DIFFICULTY.normal;
+    const crew = m.pirates.filter(p => p.home === s && p.alive);
+    const bots = crew.filter(p => p.isBot && !p.flying);
+    for (const p of bots) p.brain = p.brain || new Brain();
+    // bots stranded on another ship board it
+    const away = bots.filter(p => p.ship !== s);
+    for (const p of away) if (!(p.keg && p.brain.role === 'raid')) p.brain.set('board');
+    let home = bots.filter(p => p.ship === s);
+    // a lit keg on our ship: nearest bot drops everything
+    const lit = m.ships.map(x => x.keg).find(k => k.state === 'lit' && k.ship === s);
+    if (lit) {
+      home.sort((a, b) => a.pos.distanceTo(lit.pos) - b.pos.distanceTo(lit.pos));
+      const d = home.shift();
+      if (d) { if (d.manning || d.inPC) m.leave(d); d.brain.set('defuse', lit); }
+    }
+    // raiders keep going once they've started
+    const raiders = home.filter(p => p.brain.role === 'raid' && (p.keg || p.inPC));
+    home = home.filter(p => !raiders.includes(p));
+    const guns = s.cannons.filter(c => !c.broken && !(c.manner && !c.manner.isBot));
+    let nGun = home.length >= 3 ? Math.min(guns.length, home.length - 1) : Math.min(guns.length, 1);
+    if (home.length <= 1 && guns.length) nGun = 1;
+    const taken = new Set();
+    home.sort((a, b) => (b.manning ? 1 : 0) - (a.manning ? 1 : 0));
+    const rest = [];
+    for (const p of home) {
+      if (taken.size < nGun) {
+        let c = p.brain.role === 'gun' && guns.includes(p.brain.job) && !taken.has(p.brain.job) ? p.brain.job : null;
+        if (!c) c = guns.filter(x => !taken.has(x)).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
+        if (c) { taken.add(c); p.brain.set('gun', c); continue; }
+      }
+      rest.push(p);
+    }
+    const holes = s.health < 0.97 && s.barrels.some(b => !b.broken);
+    const kegReady = s.keg.state === 'stored' || (s.keg.state === 'placed' && s.keg.ship === s);
+    const pcReady = !s.pcannon.broken && s.pcannon.cooldown < 3;
+    let raidSent = raiders.length > 0;
+    for (const p of rest) {
+      if (!raidSent && kegReady && pcReady && m.time > 25 && Math.random() < diff.raid * 0.5) {
+        raidSent = true;
+        const targets = m.ships.filter(x => x !== s && !x.out);
+        p.brain.raidShip = targets.sort((a, b) => b.health - a.health)[0] || null;
+        if (p.brain.raidShip) { p.brain.set('raid'); continue; }
+      }
+      if (holes && p.brain.role !== 'raid') p.brain.set('repair');
+      else if (p.brain.role !== 'raid' || !kegReady) p.brain.set('guard');
+    }
+  }
+
+  // ---------- moving ----------
+  goTo(p, br, dt, goal, key) {
+    br.pathT -= dt;
+    if (!br.path || br.pathT <= 0 || br.pathKey !== key) {
+      br.path = findPath(p.ship, p.pos, goal) || [];
+      br.pathT = 1.6; br.pathKey = key;
+    }
+    return this.walk(p, br, dt);
+  }
+
   walk(p, br, dt) {
     if (!br.path) return false;
     if (!br.path.length) return true;
-    const [i, k] = br.path[0];
-    const tx = colX(i), tz = colZ(k);
-    const dx = tx - p.pos.x, dz = tz - p.pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d < 0.22) { br.path.shift(); return !br.path.length; }
-    const want = Math.atan2(dx, dz);
-    let diff = want - p.yaw;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    p.input.dyaw = THREE.MathUtils.clamp(diff, -dt * 9, dt * 9);
-    p.input.mz = Math.abs(diff) < 1.2 ? Math.min(1, d * 2 + 0.3) : 0.2;
-    // stuck?
+    const g = p.ship.grid;
+    const [i, j, k] = g.ijk(br.path[0]);
+    const tx = g.colX(i), tz = g.colZ(k);
+    const dx = tx - p.pos.x, dz = tz - p.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.25 && Math.abs((j + 1) * CELL - p.pos.y) < 0.7) { br.path.shift(); return !br.path.length; }
+    this.face(p, Math.atan2(dx, dz), dt, 9);
+    let diffA = Math.atan2(dx, dz) - p.yaw; diffA = Math.atan2(Math.sin(diffA), Math.cos(diffA));
+    p.input.mz = Math.abs(diffA) < 1.1 ? Math.min(1, d * 2 + 0.35) : 0.15;
     br.stuckT += dt;
-    if (br.stuckT > 0.6) {
-      if (p.pos.distanceTo(br.lastPos) < 0.15) { p.input.jump = true; br.path = null; }
-      br.lastPos.copy(p.pos); br.stuckT = 0;
+    if (br.stuckT > 0.7) {
+      if (p.pos.distanceTo(br.last) < 0.15) { p.input.jump = true; br.path = null; }
+      br.last.copy(p.pos); br.stuckT = 0;
     }
     return false;
   }
 
-  gunner(p, br, dt) {
-    const m = this.match;
-    const c = br.cannon;
-    if (p.manning && p.manning !== c) { if (br.useCool <= 0) { p.input.use = true; br.useCool = 0.3; } return; }
-    if (p.manning === c) { this.aimAndFire(p, br, c, dt); return; }
-    if (c.manner && c.manner !== p) { br.path = null; return; }
-    // go and stand behind the cannon
-    const sx = c.pivot.x, sz = c.pivot.z - 1.05;
-    if (Math.hypot(p.pos.x - c.pivot.x, p.pos.z - c.pivot.z) < 1.7) {
-      if (br.useCool <= 0) { p.input.use = true; br.useCool = 0.4; }
-      return;
-    }
-    br.pathT -= dt;
-    if (!br.path || br.pathT <= 0) {
-      const [si, sk] = colOf(p.pos);
-      const [gi, gk] = colOf({ x: sx, z: sz });
-      br.path = findPath(p.ship, si, sk, (i, k) => Math.abs(i - gi) <= 1 && Math.abs(k - gk) <= 1) || [];
-      br.pathT = 2;
-    }
-    this.walk(p, br, dt);
+  face(p, yaw, dt, rate) {
+    let d = yaw - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    p.input.dyaw = THREE.MathUtils.clamp(d, -dt * rate, dt * rate);
+  }
+  press(p, br) { if (br.useCool <= 0) { p.input.use = true; br.useCool = 0.4; } }
+
+  // ---------- jobs ----------
+  gunner(p, br, dt, diff) {
+    const m = this.match, c = br.job;
+    if (!c || c.broken) { br.set('guard'); return; }
+    if (p.manning && p.manning !== c) { this.press(p, br); return; }
+    if (p.manning === c) { this.aimCannon(p, br, c, dt, diff); return; }
+    if (c.manner && c.manner !== p) { br.set('guard'); return; }
+    if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < 1.85 && Math.abs(p.pos.y - c.pos.y) < 0.6) { this.press(p, br); return; }
+    const g = p.ship.grid;
+    const gi = Math.round((c.pivot.x + g.nx * CELL / 2) / CELL - 0.5), gk = Math.round((c.pivot.z - 1.1 + g.nz * CELL / 2) / CELL - 0.5);
+    this.goTo(p, br, dt, (i, j, k) => j === DECK_J && Math.abs(i - gi) <= 1 && Math.abs(k - gk) <= 1, 'gun' + c.n);
   }
 
-  aimAndFire(p, br, c, dt) {
+  aimCannon(p, br, c, dt, diff) {
     const m = this.match;
-    const diff = C.DIFFICULTY[m.difficulty] || C.DIFFICULTY.normal;
     if (!br.aim) {
-      br.aim = this.pickAim(p, c, diff);
-      br.aimHold = diff.think * (0.6 + Math.random() * 0.8);
-      if (!br.aim) { br.aimHold = 1; return; }
+      br.aim = this.pickCannonAim(p, c, diff);
+      br.hold = diff.think * (0.6 + Math.random() * 0.8);
+      if (!br.aim) { br.hold = 1; return; }
     }
-    const a = br.aim;
-    const dy = a.yaw - c.yaw, dp = a.pitch - c.pitch;
     const step = diff.aimSpeed * dt;
+    const dy = br.aim.yaw - c.yaw, dp = br.aim.pitch - c.pitch;
     p.input.dyaw = THREE.MathUtils.clamp(dy, -step, step);
     p.input.dpitch = THREE.MathUtils.clamp(dp, -step, step);
-    br.aimHold -= dt;
-    if (Math.abs(dy) < 0.01 && Math.abs(dp) < 0.01 && c.reload <= 0 && br.aimHold <= 0 && m.state === 'play') {
-      p.input.fire = true;
-      br.aim = null;
-    }
-    if (c.reload > 0 && br.aim === null) br.aim = null;
+    br.hold -= dt;
+    if (Math.abs(dy) < 0.012 && Math.abs(dp) < 0.012 && c.reload <= 0 && br.hold <= 0) { p.input.fire = true; br.aim = null; }
   }
 
-  pickAim(p, c, diff) {
-    const m = this.match;
-    const ship = c.ship;
-    const enemy = m.enemyOf(p.team);
-    const pivotW = ship.toWorld(c.pivot);
+  pickCannonAim(p, c, diff) {
+    const m = this.match, s = c.ship;
+    const pivotW = s.toWorld(c.pivot);
+    const fw = s.dirToWorld(V().set(0, 0, 1));
+    // pick a ship we can actually swing round to: prefer the weakest one in front of us
+    const options = m.ships.filter(x => x !== s && !x.out).map(x => {
+      const to = V().set(x.cx - pivotW.x, 0, x.cz - pivotW.z);
+      const ang = Math.acos(THREE.MathUtils.clamp(to.clone().normalize().dot(V().set(fw.x, 0, fw.z).normalize()), -1, 1));
+      return { x, ang, d: to.length() };
+    }).filter(o => o.ang < C.YAW_LIMIT + 0.2).sort((a, b) => (a.ang + a.x.health) - (b.ang + b.x.health));
+    if (!options.length) return null;
+    const enemy = options[Math.random() < 0.75 ? 0 : (Math.random() * options.length) | 0].x;
     let target = null;
-    if (Math.random() < diff.targetCrew) {
-      const crew = m.pirates.filter(q => q.alive && q.team !== p.team && q.pos.y > (DECK_J) * CELL);
-      if (crew.length) {
-        const q = crew[(Math.random() * crew.length) | 0];
-        target = enemy.toWorld(new THREE.Vector3(q.pos.x, q.pos.y + 0.6, q.pos.z));
-      }
-    }
-    if (!target) {
+    const r = Math.random();
+    const crewOnDeck = m.pirates.filter(q => q.alive && q.ship === enemy && q.home !== p.home && q.pos.y > DECK_J * CELL);
+    const gearUp = enemy.gear.filter(gg => !gg.broken && gg.kind !== 'mast' && gg.pos.y > DECK_J * CELL);
+    if (r < 0.2 && crewOnDeck.length) {
+      const q = crewOnDeck[(Math.random() * crewOnDeck.length) | 0];
+      target = enemy.toWorld(V().set(q.pos.x, q.pos.y + 0.6, q.pos.z));
+    } else if (r < 0.32 && gearUp.length) {
+      const gg = gearUp[(Math.random() * gearUp.length) | 0];
+      target = enemy.toWorld(V().copy(gg.pos).add(V().set(0, 0.4, 0)));
+    } else {
       const g = enemy.grid;
       const cands = [];
-      const wl = enemy.waterlineLocal();
-      const want = Math.random();
       for (const n of g.cells) {
-        if (!g.hp[n]) continue;
-        const k = Math.floor(n / NX) % NZ;
-        if (k < NZ / 2) continue;
-        const j = Math.floor(n / (NX * NZ));
-        const t = g.type[n];
-        const y = (j + 0.5) * CELL;
-        // mostly aim just above the waterline (that's what sinks a ship), sometimes at the deck
-        if (want < 0.7) { if ((t === HULL || t === TRIM) && y > wl - 0.1 && y < wl + 1.1) cands.push(n); }
-        else if (t === DECK || t === RAIL) cands.push(n);
+        if (!g.hp[n] || !g.counts(n)) continue;
+        const [, j, k] = g.ijk(n);
+        if (j < 1) continue;
+        cands.push(n);
       }
       if (!cands.length) return null;
-      // prefer targets in front of this cannon
       const n = cands[(Math.random() * cands.length) | 0];
-      const i = n % NX, k = Math.floor(n / NX) % NZ, j = Math.floor(n / (NX * NZ));
-      target = enemy.toWorld(cellCenter(i, j, k, new THREE.Vector3()));
+      const [i, j, k] = g.ijk(n);
+      target = enemy.toWorld(g.center(i, j, k, V()));
     }
-    // ballistics: low arc from the pivot to the target
-    const d = target.clone().sub(pivotW);
-    const x = Math.hypot(d.x, d.z), y = d.y;
-    const v = CANNON_SPEED, g = GRAVITY_BALL;
-    const disc = v ** 4 - g * (g * x * x + 2 * y * v * v);
-    if (disc < 0) return null;
-    const pitchW = Math.atan((v * v - Math.sqrt(disc)) / (g * x));
-    const dirW = new THREE.Vector3(d.x / x * Math.cos(pitchW), Math.sin(pitchW), d.z / x * Math.cos(pitchW));
-    const dl = ship.dirToLocal(dirW);
-    let yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1));
+    const dirW = solveArc(pivotW, target, C.CANNON_SPEED, C.GRAVITY_BALL);
+    if (!dirW) return null;
+    const dl = s.dirToLocal(dirW);
     const err = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.4;
-    yaw += err() * diff.aimErr; pitch += err() * diff.aimErr * 0.8;
+    const yaw = Math.atan2(dl.x, dl.z) + err() * diff.aimErr;
+    const pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1)) + err() * diff.aimErr * 0.8;
     if (Math.abs(yaw) > C.YAW_LIMIT) return null;
-    pitch = THREE.MathUtils.clamp(pitch, C.PITCH_MIN, C.PITCH_MAX);
-    return { yaw, pitch };
+    return { yaw, pitch: THREE.MathUtils.clamp(pitch, C.PITCH_MIN, C.PITCH_MAX) };
   }
 
   repairer(p, br, dt) {
-    const m = this.match;
-    if (p.manning) { if (br.useCool <= 0) { p.input.use = true; br.useCool = 0.3; } return; }
-    // anything to fix right where I'm standing?
-    const job = m.findRepair(p);
-    if (job) {
-      p.input.repair = true;
-      // look at it, for the animation
-      br.path = null;
+    const m = this.match, s = p.home;
+    if (p.ship !== s) { br.set('board'); return; }
+    if (p.manning || p.inPC) { this.press(p, br); return; }
+    if (p.planks === 0) {
+      const barrels = s.barrels.filter(b => !b.broken);
+      if (!barrels.length) { br.set('guard'); return; }
+      const b = barrels.sort((a, c) => a.pos.distanceTo(p.pos) - c.pos.distanceTo(p.pos))[0];
+      if (Math.hypot(p.pos.x - b.pos.x, p.pos.z - b.pos.z) < 1.5 && Math.abs(p.pos.y - b.pos.y) < 0.8) { this.press(p, br); return; }
+      const g = s.grid, bi = Math.floor((b.pos.x + g.nx * CELL / 2) / CELL), bk = Math.floor((b.pos.z + g.nz * CELL / 2) / CELL);
+      this.goTo(p, br, dt, (i, j, k) => j === 0 && Math.abs(i - bi) <= 2 && Math.abs(k - bk) <= 2 && !(i === bi && k === bk), 'barrel' + bi);
       return;
     }
-    br.pathT -= dt;
-    if (!br.path || br.pathT <= 0 || !br.path.length) {
-      br.pathT = 1.5;
-      const ship = p.ship, g = ship.grid;
-      // targets: broken blocks (leaks first), then broken cannons
-      const targets = [];
-      for (const n of ship.leakCells) targets.push(n);
-      if (!targets.length) for (const n of g.cells) if (g.hp[n] < g.maxHp(n) && g.repairable(n)) targets.push(n);
-      const pts = targets.slice(0, 60).map(n => cellCenter(n % NX, Math.floor(n / (NX * NZ)), Math.floor(n / NX) % NZ, new THREE.Vector3()));
-      for (const c of ship.cannons) if (c.broken) pts.push(c.pivot.clone());
-      if (!pts.length) {
-        // nothing to fix: wander to the middle of the deck and keep watch
-        br.idleT -= dt;
-        const [si, sk] = colOf(p.pos);
-        const gi = 20 + ((p.id * 7) % 6), gk = 4 + (p.id % 3);
-        br.path = findPath(p.ship, si, sk, (i, k) => Math.abs(i - gi) <= 1 && Math.abs(k - gk) <= 1) || [];
+    // find a hole to cover
+    if (!br.hole || this.covered(s, br.hole)) br.hole = this.pickHole(p, s);
+    if (!br.hole) { br.set('guard'); return; }
+    const h = br.hole;
+    const eye = V().set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
+    if (eye.distanceTo(h.c) < 2.9) {
+      this.face(p, Math.atan2(h.c.x - p.pos.x, h.c.z - p.pos.z), dt, 8);
+      br.hold += dt;
+      if (br.hold > 0.35) {
+        br.hold = 0;
+        if (m.placePlank(p, { ship: s, c: h.c.clone(), q: h.q.clone(), blocked: s.planks.length >= C.MAX_PLANKS })) br.hole = null;
+        else br.hole = null;
+      }
+      return;
+    }
+    const g = s.grid;
+    this.goTo(p, br, dt, (i, j, k) => {
+      const x = g.colX(i), z = g.colZ(k), y = (j + 1) * CELL + C.EYE;
+      return (h.c.x - x) ** 2 + (h.c.y - y) ** 2 + (h.c.z - z) ** 2 < 2.6 * 2.6;
+    }, 'hole' + h.n);
+  }
+
+  covered(s, h) { return !!this.match.plankAt(s, h.c, 0.1) || s.grid.hp[h.n] > 0; }
+
+  pickHole(p, s) {
+    const g = s.grid, m = this.match;
+    let best = null, bs = Infinity;
+    const c3 = V();
+    for (const n of g.cells) {
+      if (g.hp[n] || !g.counts(n)) continue;
+      const [i, j, k] = g.ijk(n);
+      const t = g.type[n];
+      if (t === RAIL) continue;
+      // must be next to something still there
+      if (!(g.solid(i + 1, j, k) || g.solid(i - 1, j, k) || g.solid(i, j, k + 1) || g.solid(i, j, k - 1) || g.solid(i, j - 1, k))) continue;
+      g.center(i, j, k, c3);
+      let c, q;
+      if (t === DECK) {
+        c = c3.clone(); c.y = (j + 1) * CELL - C.PLANK.thick / 2;
+        q = new THREE.Quaternion().setFromAxisAngle(V().set(0, 1, 0), (i + k) % 2 ? 0 : Math.PI / 2);
+      } else {
+        // a hole in the side: plank flat against the hull
+        const out = k < g.nz / 2 ? V().set(0, 0, -1) : V().set(0, 0, 1);
+        if (i < 2) out.set(-1, 0, 0); else if (i > g.nx - 3) out.set(1, 0, 0);
+        c = c3.clone();
+        const X = V().crossVectors(V().set(0, 1, 0), out).normalize(), Z = V().crossVectors(X, out);
+        q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, out, Z));
+      }
+      if (m.plankAt(s, c, 0.1)) continue;
+      const score = c.distanceTo(p.pos) + (t === DECK ? 0 : 1.5) + Math.random() * 2;
+      if (score < bs) { bs = score; best = { n, c, q }; }
+    }
+    return best;
+  }
+
+  defuser(p, br, dt) {
+    const k = br.job, m = this.match;
+    if (!k || k.state !== 'lit') { br.set('guard'); return; }
+    if (p.manning || p.inPC) { this.press(p, br); return; }
+    if (Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < 1.3 && Math.abs(k.pos.y - p.pos.y) < 1.0) {
+      p.input.alt = true; br.path = null;     // stand still and hold
+      return;
+    }
+    const g = p.ship.grid, ki = Math.floor((k.pos.x + g.nx * CELL / 2) / CELL), kk = Math.floor((k.pos.z + g.nz * CELL / 2) / CELL), kj = Math.round(k.pos.y / CELL) - 1;
+    this.goTo(p, br, dt, (i, j, kz) => Math.abs(i - ki) <= 1 && Math.abs(kz - kk) <= 1 && Math.abs(j - kj) <= 1 && !(i === ki && kz === kk), 'defuse');
+  }
+
+  raider(p, br, dt, diff) {
+    const m = this.match, s = p.home, target = br.raidShip;
+    if (!target || target.out) { br.set('guard'); return; }
+    if (p.ship !== s) {
+      // landed on the enemy: walk a little way in, light it, then fight
+      if (p.keg) {
+        br.hold += dt;
+        const centre = V().set(0, p.pos.y, 0);
+        if (p.pos.distanceTo(centre) > 3 && br.hold < 3) {
+          const g = p.ship.grid;
+          this.goTo(p, br, dt, (i, j, k) => Math.abs(g.colX(i)) < 3 && Math.abs(g.colZ(k)) < 2, 'mid');
+        } else { p.input.alt = true; br.hold = 0; }
         return;
       }
-      const { tops } = nav(ship);
-      const [si, sk] = colOf(p.pos);
-      const reach = C.REPAIR_REACH - 0.4;
-      br.path = findPath(ship, si, sk, (i, k) => {
-        const ex = colX(i), ez = colZ(k), ey = tops[i + k * NX] + C.EYE;
-        for (const q of pts) if ((q.x - ex) ** 2 + (q.y - ey) ** 2 + (q.z - ez) ** 2 < reach * reach) return true;
-        return false;
-      }) || [];
+      br.set('board'); return;
     }
-    this.walk(p, br, dt);
+    if (p.manning) { this.press(p, br); return; }
+    if (p.inPC) {
+      // aim at the middle of the enemy deck and go
+      const pc = p.inPC;
+      const mouth = m.pcMuzzle(pc).pos;
+      const aimAt = target.toWorld(V().set(0, (DECK_J + 1) * CELL + 0.5, 0));
+      const dirW = solveArc(mouth, aimAt, C.LAUNCH_SPEED, C.GRAVITY_BALL) || solveArc(mouth, aimAt, C.LAUNCH_SPEED, C.GRAVITY_BALL, true);
+      if (!dirW) { this.press(p, br); br.set('guard'); return; }
+      const dl = s.dirToLocal(dirW);
+      let yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(dl.y);
+      if (pitch < C.PC_PITCH_MIN) {
+        const hi = solveArc(mouth, aimAt, C.LAUNCH_SPEED, C.GRAVITY_BALL, true);
+        if (hi) { const d2 = s.dirToLocal(hi); yaw = Math.atan2(d2.x, d2.z); pitch = Math.asin(d2.y); }
+      }
+      const step = diff.aimSpeed * dt;
+      p.input.dyaw = THREE.MathUtils.clamp(yaw - pc.yaw, -step, step);
+      p.input.dpitch = THREE.MathUtils.clamp(pitch - pc.pitch, -step, step);
+      if (Math.abs(yaw - pc.yaw) < 0.02 && Math.abs(pitch - pc.pitch) < 0.02 && pc.cooldown <= 0) p.input.fire = true;
+      return;
+    }
+    if (!p.keg) {
+      const k = s.keg;
+      if (!(k.state === 'stored' || k.state === 'placed') || k.ship !== s) { br.set('guard'); return; }
+      if (Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < 1.4 && Math.abs(k.pos.y - p.pos.y) < 0.8) { this.press(p, br); return; }
+      const g = s.grid, ki = Math.floor((k.pos.x + g.nx * CELL / 2) / CELL), kk = Math.floor((k.pos.z + g.nz * CELL / 2) / CELL), kj = Math.round(k.pos.y / CELL) - 1;
+      this.goTo(p, br, dt, (i, j, kz) => Math.abs(i - ki) <= 1 && Math.abs(kz - kk) <= 1 && j === kj && !(i === ki && kz === kk), 'keg');
+      return;
+    }
+    // carry the keg to the player cannon
+    const pc = s.pcannon;
+    if (pc.broken) { m.dropKeg(p); br.set('guard'); return; }
+    if (Math.hypot(pc.pos.x - p.pos.x, pc.pos.z - p.pos.z) < 1.7 && Math.abs(pc.pos.y - p.pos.y) < 0.8) {
+      if (pc.cooldown <= 0 && !pc.occupant) {
+        // getting in with the keg: E would drop it, so the bot climbs in directly
+        pc.occupant = p; p.inPC = pc; pc.yaw = 0; pc.pitch = 0.6;
+      }
+      return;
+    }
+    const g = s.grid, ci = Math.floor((pc.pos.x + g.nx * CELL / 2) / CELL), ck = Math.floor((pc.pos.z + g.nz * CELL / 2) / CELL);
+    this.goTo(p, br, dt, (i, j, k) => Math.hypot(i - ci, k - ck) < 3.2 && Math.hypot(i - ci, k - ck) > 1.8 && j >= DECK_J, 'pc');
+  }
+
+  boarder(p, br, dt, diff) {
+    const m = this.match;
+    if (p.ship === p.home) { br.set('guard'); return; }
+    if (p.manning) { this.press(p, br); return; }
+    // try to get home through their player cannon
+    const pc = p.ship.pcannon;
+    if (p.inPC) {
+      const mouth = m.pcMuzzle(pc).pos;
+      const aimAt = p.home.toWorld(V().set(0, (DECK_J + 1) * CELL + 0.5, 0));
+      let dirW = solveArc(mouth, aimAt, C.LAUNCH_SPEED, C.GRAVITY_BALL);
+      if (dirW && Math.asin(p.ship.dirToLocal(dirW).y) < C.PC_PITCH_MIN) dirW = solveArc(mouth, aimAt, C.LAUNCH_SPEED, C.GRAVITY_BALL, true);
+      if (!dirW) { this.press(p, br); return; }
+      const dl = p.ship.dirToLocal(dirW);
+      const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(dl.y);
+      const step = diff.aimSpeed * dt;
+      p.input.dyaw = THREE.MathUtils.clamp(yaw - pc.yaw, -step, step);
+      p.input.dpitch = THREE.MathUtils.clamp(pitch - pc.pitch, -step, step);
+      if (Math.abs(yaw - pc.yaw) < 0.03 && Math.abs(pitch - pc.pitch) < 0.03) p.input.fire = true;
+      if (Math.abs(yaw) > C.PC_YAW_LIMIT) this.press(p, br);
+      return;
+    }
+    if (!pc.broken && pc.cooldown <= 0 && !pc.occupant) {
+      if (Math.hypot(pc.pos.x - p.pos.x, pc.pos.z - p.pos.z) < 1.7 && Math.abs(pc.pos.y - p.pos.y) < 0.8) { this.press(p, br); return; }
+      const g = p.ship.grid, ci = Math.floor((pc.pos.x + g.nx * CELL / 2) / CELL), ck = Math.floor((pc.pos.z + g.nz * CELL / 2) / CELL);
+      this.goTo(p, br, dt, (i, j, k) => Math.hypot(i - ci, k - ck) < 3.2 && Math.hypot(i - ci, k - ck) > 1.8 && j >= DECK_J, 'epc');
+      return;
+    }
+    this.guard(p, br, dt, diff);
+  }
+
+  guard(p, br, dt, diff) {
+    if (p.manning || p.inPC) { this.press(p, br); return; }
+    // wander to a lookout spot on deck and keep an eye out
+    const g = p.ship.grid;
+    const spot = (p.id * 7) % Math.max(1, g.nx - 12) + 6;
+    this.goTo(p, br, dt, (i, j, k) => j >= DECK_J && Math.abs(i - spot) <= 2 && k > g.nz / 2 - 2 && k < g.nz - 2, 'guard' + spot);
+  }
+
+  // ---------- guns ----------
+  shootIfSeen(p, br, dt, diff, range) {
+    const m = this.match;
+    br.seeT -= dt;
+    if (br.seeT <= 0) {
+      br.seeT = diff.react * (0.5 + Math.random());
+      br.target = null;
+      const eye = m.eyeWorld(p);
+      let best = null, bd = range;
+      for (const q of m.pirates) {
+        if (!q.alive || q.home === p.home || q.flying) continue;
+        const qw = q.ship.toWorld(V().set(q.pos.x, q.pos.y + 1.2, q.pos.z));
+        const d = qw.distanceTo(eye);
+        if (d > bd) continue;
+        const dir = V().subVectors(qw, eye).normalize();
+        const hit = m.raycast(eye, dir, d + 0.5, p);
+        if (hit.pirate === q) { bd = d; best = q; }
+      }
+      br.target = best;
+    }
+    const q = br.target;
+    if (!q || !q.alive) return false;
+    const eye = m.eyeWorld(p);
+    const qw = q.ship.toWorld(V().set(q.pos.x, q.pos.y + 1.1, q.pos.z));
+    const dist = qw.distanceTo(eye);
+    // pick the right gun for the range
+    const want = dist < 12 && p.primary === 'blunderbuss' ? 1 : dist > 16 && p.primary === 'musket' ? 1 : p.primary === 'blunderbuss' && dist >= 12 ? 2 : 1;
+    if ((want === 1) !== (p.slot === 'primary')) p.input.slot = want;
+    const dl = p.ship.dirToLocal(V().subVectors(qw, eye).normalize());
+    const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1));
+    this.face(p, yaw, dt, 7);
+    p.input.dpitch = THREE.MathUtils.clamp(pitch - p.pitch, -dt * 5, dt * 5);
+    let dy = yaw - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    if (Math.abs(dy) < 0.05 && Math.abs(pitch - p.pitch) < 0.05) {
+      // wobble the aim a little so bots miss sometimes
+      p.yaw += (Math.random() - 0.5) * diff.gunErr * 2;
+      p.pitch += (Math.random() - 0.5) * diff.gunErr * 2;
+      p.input.fire = true;
+    }
+    return true;
   }
 }

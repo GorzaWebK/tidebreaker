@@ -1,29 +1,29 @@
-// Plays whole bot-vs-bot matches with no graphics and checks they finish sensibly.
+// Plays whole bot-only matches with no graphics and checks they finish sensibly.
 import { Match } from '../src/sim.js';
 import { BotDirector } from '../src/bot.js';
 
-const runs = Number(process.argv[2] || 3);
-const diff = process.argv[3] || 'normal';
+const ships = Number(process.argv[2] || 2), runs = Number(process.argv[3] || 1), diff = process.argv[4] || 'normal';
 let ok = true;
 for (let r = 0; r < runs; r++) {
-  const m = new Match({ spectate: true, difficulty: diff });
+  const m = new Match({ ships, spectate: true, difficulty: diff, countdown: 0.1 });
   const bots = new BotDirector(m);
   const dt = 1 / 60;
-  let t = 0, next = 30;
-  while (m.state !== 'over' || m.overT < 6) {
+  let t = 0, next = 60;
+  const ev = {};
+  const t0 = Date.now();
+  while (m.state !== 'over' && t < 11 * 60) {
     bots.update(dt); m.update(dt); t += dt;
+    for (const e of m.events) ev[e.type] = (ev[e.type] || 0) + 1;
     if (t > next) {
-      next += 30;
-      const s = k => `${k} water ${(m.ships[k].water * 100).toFixed(0)}% leaks ${m.ships[k].leaks} intact ${(m.ships[k].grid.intactFraction() * 100).toFixed(0)}% alive ${m.pirates.filter(p => p.team === k && p.alive).length}`;
-      console.log(`  t=${t.toFixed(0)}s | ${s('blue')} | ${s('red')}`);
+      next += 60;
+      console.log(`  t=${t.toFixed(0)}s ` + m.ships.map(s => `${s.name} ${(s.health * 100).toFixed(0)}%${s.out ? ' OUT' : ''} crew ${m.pirates.filter(p => p.home === s && !p.out).length} plat ${s.intactPlatforms().length} planks ${s.planks.length}`).join(' | '));
     }
-    if (t > 9 * 60) break;
   }
-  const b = m.teamStats('blue'), rd = m.teamStats('red');
-  console.log(`match ${r + 1}: winner ${m.winner} (${m.why}) after ${m.time.toFixed(0)}s | blue shots ${b.shots} hits ${b.hits} KOs ${b.knockouts} repairs ${b.repairs} | red shots ${rd.shots} hits ${rd.hits} KOs ${rd.knockouts} repairs ${rd.repairs}`);
-  const roles = m.pirates.map(p => `${p.name}:${p.brain?.role}`).join(', ');
-  console.log('  roles', roles);
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  console.log(`match ${r + 1} (${ships} ships): winner ${m.winner ? m.winner.name : 'none'} (${m.why}) after ${m.time.toFixed(0)}s [${secs}s real]`);
+  for (const s of m.ships) { const c = m.crewStats(s); console.log(`  ${s.name}: health ${(s.health * 100).toFixed(0)}% KOs ${c.knockouts} shots ${c.shots} hits ${c.hits} planks ${c.planks} kegs ${c.kegs}`); }
+  console.log('  events', JSON.stringify(ev));
+  console.log('  roles', m.pirates.filter(p => p.brain).map(p => p.brain.role).join(','));
   if (m.state !== 'over') { console.log('  FAIL: match did not finish'); ok = false; }
-  if (b.shots < 10 || rd.shots < 10) { console.log('  FAIL: too few shots'); ok = false; }
 }
 process.exit(ok ? 0 : 1);

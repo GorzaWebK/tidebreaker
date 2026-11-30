@@ -79,6 +79,34 @@ export class Audio {
     const og = c.createGain(); og.gain.setValueAtTime(0.7, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
     o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.35);
   }
+  gun(pos, kind) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const out = this.spatial(pos, kind === 'musket' ? 0.9 : kind === 'blunderbuss' ? 1.0 : 0.7);
+    const n = this.noiseSrc();
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = kind === 'blunderbuss' ? 900 : 1600; f.Q.value = 0.8;
+    const g = c.createGain(); g.gain.setValueAtTime(1.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'blunderbuss' ? 0.45 : 0.25));
+    n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + 0.5);
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(kind === 'flintlock' ? 260 : 180, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.12);
+    const og = c.createGain(); og.gain.setValueAtTime(0.4, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.2);
+  }
+  thud(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.6);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(80, t + 0.12);
+    const g = c.createGain(); g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.2);
+  }
+  hiss(pos, dur = 0.6) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.5);
+    const n = this.noiseSrc(); const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 3000;
+    const g = c.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.linearRampToValueAtTime(0.001, t + dur);
+    n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + 0.05);
+  }
+  bigBoom(pos) { this.boom(pos); this.boom(pos); this.crack(pos, true); }
+
   splash(pos, big) {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime;

@@ -73,7 +73,7 @@ export function playerCannon(team = 0x2f6fe0) {
   }
   // wide bronze barrel tilted up
   const barrel = new THREE.Group();
-  barrel.position.set(0, 0.62, 0); barrel.rotation.x = -0.75;
+  barrel.position.set(0, 0.62, 0); barrel.rotation.x = 0.75;
   part(barrel, cyl(0.36, 0.42, 1.4, 14), BRONZE, 0, 0.35, 0);
   part(barrel, cyl(0.44, 0.44, 0.12, 14), BRONZE, 0, 1.02, 0);
   part(barrel, cyl(0.31, 0.31, 0.02, 14), 0x140d08, 0, 1.085, 0);   // the dark mouth
@@ -85,7 +85,7 @@ export function playerCannon(team = 0x2f6fe0) {
   const lad = new THREE.Group();
   for (const s of [-1, 1]) part(lad, box(0.05, 0.9, 0.05), WOOD, s * 0.2, 0.45, 0);
   for (let i = 0; i < 4; i++) part(lad, box(0.44, 0.04, 0.05), WOOD, 0, 0.15 + i * 0.22, 0);
-  lad.position.set(0, 0.16, 0.78); lad.rotation.x = 0.35;
+  lad.position.set(0, 0.16, -0.78); lad.rotation.x = -0.35;
   g.add(lad);
   // brass cooldown dial on the side
   const dial = stencil((x, w, h) => {

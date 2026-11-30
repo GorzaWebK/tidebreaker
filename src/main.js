@@ -1,0 +1,682 @@
+// Tidebreaker: menus, the game loop, controls, camera and HUD.
+import './style.css';
+import * as THREE from 'three';
+import * as C from './config.js';
+import { Match } from './sim.js';
+import { BotDirector } from './bot.js';
+import { createScene } from './render/scene.js';
+import { ShipView } from './render/shipview.js';
+import { PiratesView, KegsView } from './render/piratesview.js';
+import { Fx } from './render/fx.js';
+import * as I from './render/items.js';
+import { makeHat } from './render/hats.js';
+import { Audio } from './audio.js';
+import * as A from './account.js';
+
+const $ = id => document.getElementById(id);
+const P = new URLSearchParams(location.search);
+let settings = A.loadSettings();
+let account = A.loadAccount();
+if (!account.name) { account.name = A.randomName(); A.saveAccount(account); }
+const audio = new Audio();
+audio.vol = settings.vol; audio.musicVol = settings.music;
+
+// ---------------- painted wood for all the boards ----------------
+function wood(base, dark, seed) {
+  const c = document.createElement('canvas'); c.width = 440; c.height = 124;
+  const x = c.getContext('2d'); let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  x.fillStyle = base; x.fillRect(0, 0, 440, 124);
+  for (let i = 0; i < 70; i++) { x.strokeStyle = `rgba(${dark},${0.05 + r() * 0.16})`; x.lineWidth = 0.6 + r() * 1.8; x.beginPath(); let y = r() * 124; x.moveTo(0, y); for (let px = 0; px <= 440; px += 20) { y += (r() - 0.5) * 2.2; x.lineTo(px, y); } x.stroke(); }
+  for (let k = 0; k < 2; k++) { const kx = 60 + r() * 320, ky = 20 + r() * 84; for (let ring = 9; ring > 1; ring -= 2) { x.strokeStyle = `rgba(${dark},.25)`; x.lineWidth = 1.2; x.beginPath(); x.ellipse(kx, ky, ring * 2.2, ring * 0.9, 0, 0, 7); x.stroke(); } }
+  return `url(${c.toDataURL()})`;
+}
+const rootStyle = document.documentElement.style;
+rootStyle.setProperty('--wood', wood('#b0814f', '60,32,12', 11));
+rootStyle.setProperty('--wood-dark', wood('#5a3920', '25,12,4', 29));
+rootStyle.setProperty('--red', wood('#a8352a', '50,10,6', 47));
+
+// ---------------- the 3D world (one renderer for menus and games) ----------------
+const W = createScene(settings.quality);
+$('game').appendChild(W.renderer.domElement);
+W.scene.add(W.camera);
+let menuWorld = null;   // ships bobbing behind the menus
+let game = null;
+
+const colorsFor = () => settings.colorblind ? C.SHIP_COLORS_CB : C.SHIP_COLORS;
+
+function buildMenuWorld() {
+  const root = new THREE.Group(); W.scene.add(root);
+  const m = new Match({ ships: 2, spectate: true, countdown: 1e9 });
+  const views = m.ships.map(s => new ShipView(root, s, colorsFor()[s.id]));
+  const avatar = new PiratesView(root, { pirates: [Object.assign(m.pirates[0], { name: account.name, cosmetics: { hat: account.hat } })] }, colorsFor());
+  const p = m.pirates[0];
+  p.alive = true; p.pos.set(-3.9, (C.DECK_J + 1) * C.CELL, 0.3); p.yaw = -2.95;
+  menuWorld = { root, m, views, avatar };
+}
+function dropMenuWorld() { if (!menuWorld) return; W.scene.remove(menuWorld.root); menuWorld = null; }
+
+// ---------------- screens ----------------
+const screens = ['home', 'setup', 'soon', 'shop', 'account', 'how', 'settings', 'loading', 'hud', 'pause', 'results'];
+let current = 'home', returnTo = 'home';
+function show(name) {
+  for (const s of screens) $(s).classList.toggle('hidden', s !== name && !(name === 'pause' && s === 'hud'));
+  if (name !== 'how' && name !== 'settings') returnTo = name;
+  current = name;
+  if (name === 'home') refreshHome();
+  if (name === 'shop') openShop(); else closeShop();
+  if (name === 'account') refreshAccount();
+  if (name === 'settings') refreshSettings();
+}
+function refreshHome() {
+  $('coinCount').textContent = account.doubloons.toLocaleString();
+  $('meName').textContent = account.name;
+  const st = account.stats;
+  $('recordNote').innerHTML = st.matches ? `${st.wins} <b>wins</b><br>${st.knockouts} knocked out<br>${st.planks} planks nailed` : `No battles yet.<br><b>Set sail!</b>`;
+  if (menuWorld && menuWorld.avatar) {
+    W.scene.remove(menuWorld.root);
+    buildMenuWorld();
+  }
+}
+
+let setupMode = 'make';
+const setup = { ships: 2, difficulty: 'normal', vis: 'private' };
+function segs(id, key) {
+  const el = $(id);
+  const paint = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(setup[key])));
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setup[key] = key === 'ships' ? Number(b.dataset.v) : b.dataset.v; paint(); shipHint(); audio.click(); });
+  paint();
+}
+function shipHint() {
+  const L = C.LAYOUTS[setup.ships];
+  $('shipHint').textContent = `${setup.ships} ships in a ring, every ship for itself. ${L.crew} pirates and ${L.cannons} cannon${L.cannons > 1 ? 's' : ''} on each.`;
+}
+segs('shipSeg', 'ships'); segs('diffSeg', 'difficulty'); segs('visSeg', 'vis'); shipHint();
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-go]');
+  if (!b) return;
+  audio.start(); audio.click();
+  const go = b.dataset.go;
+  if (go === 'quick') startGame({ ships: 2, difficulty: 'normal' });
+  else if (go === 'setup' || go === 'practice') {
+    setupMode = go === 'setup' ? 'make' : 'practice';
+    $('setupTitle').textContent = setupMode === 'make' ? 'Make a game' : 'Practice';
+    $('visRow').classList.toggle('hidden', setupMode !== 'make');
+    $('onlineHint').classList.toggle('hidden', setupMode !== 'make');
+    show('setup');
+  }
+  else if (go === 'join') { $('soonText').textContent = 'Joining a friend with a code is the next thing being built. Until then, try a practice game against bots.'; show('soon'); }
+  else if (go === 'back') show(game && game.paused ? 'pause' : (returnTo === 'pause' && game ? 'pause' : 'home'));
+  else show(go);
+});
+$('startBtn').addEventListener('click', () => startGame({ ships: setup.ships, difficulty: setup.difficulty }));
+
+// ---------------- account ----------------
+function refreshAccount() {
+  $('nameInput').value = account.name;
+  const s = account.stats;
+  $('statGrid').innerHTML = [['Doubloons', account.doubloons], ['Games', s.matches], ['Wins', s.wins], ['Knockouts', s.knockouts], ['Planks', s.planks]].map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('');
+  $('codeMsg').textContent = '';
+}
+$('nameInput').addEventListener('input', e => { account.name = e.target.value.replace(/[^\w '\-]/g, '').slice(0, 16) || 'Pirate'; A.saveAccount(account); });
+$('diceBtn').addEventListener('click', () => { account.name = A.randomName(); A.saveAccount(account); refreshAccount(); });
+$('dlBtn').addEventListener('click', () => A.downloadCode(account));
+$('loadBtn').addEventListener('click', () => {
+  const a = A.readCode($('codeInput').value);
+  if (!a) { $('codeMsg').textContent = "That code didn't work. Check it was copied in full."; return; }
+  account = a; A.saveAccount(account); refreshAccount(); $('codeMsg').textContent = `Welcome back, ${account.name}!`;
+});
+
+// ---------------- settings ----------------
+const sliders = [['sSens', 'sens', v => v.toFixed(2)], ['sFov', 'fov', v => v.toFixed(0)], ['sVol', 'vol', v => Math.round(v * 100) + '%'], ['sMusic', 'music', v => Math.round(v * 100) + '%']];
+const checks = [['sInvert', 'invert'], ['sGuide', 'guide'], ['sCb', 'colorblind'], ['sShake', 'shake']];
+function refreshSettings() {
+  for (const [id, key, fmt] of sliders) { const el = $(id); el.value = settings[key]; el.nextElementSibling.textContent = fmt(Number(settings[key])); }
+  for (const [id, key] of checks) $(id).checked = !!settings[key];
+  $('sQuality').value = settings.quality;
+}
+for (const [id, key, fmt] of sliders) $(id).addEventListener('input', e => { settings[key] = Number(e.target.value); e.target.nextElementSibling.textContent = fmt(settings[key]); applySettings(); });
+for (const [id, key] of checks) $(id).addEventListener('change', e => { settings[key] = e.target.checked; applySettings(); });
+$('sQuality').addEventListener('change', e => { settings.quality = e.target.value; applySettings(); });
+function applySettings() {
+  A.saveSettings(settings);
+  audio.vol = settings.vol; audio.musicVol = settings.music; audio.applyVolume();
+  W.camera.fov = settings.fov; W.camera.updateProjectionMatrix();
+}
+
+// ---------------- shop ----------------
+let shopState = null, shopPick = account.hat;
+function openShop() {
+  for (const el of document.querySelectorAll('.coinCount2')) el.textContent = account.doubloons.toLocaleString();
+  $('shelf').innerHTML = A.HAT_SHOP.map(h => {
+    const owned = account.owned.includes(h.id) || !A.PRICES_FINAL;
+    const tag = account.hat === h.id ? '<div class="tag">Wearing</div>' : owned ? `<div class="tag">${A.PRICES_FINAL ? 'Owned' : 'Free to try'}</div>` : `<div class="tag"><span class="coin"></span> ${h.price}</div>`;
+    return `<div class="item${shopPick === h.id ? ' sel' : ''}${account.hat === h.id ? ' worn' : ''}" data-hat="${h.id}"><div class="slot" data-hat="${h.id}"></div><div class="nm">${h.name}</div>${tag}</div>`;
+  }).join('');
+  shopPreview();
+  if (!shopState) startShop3d();
+  else shopState.refresh();
+}
+function shopPreview() {
+  const h = A.HAT_SHOP.find(x => x.id === shopPick);
+  $('prevName').textContent = h.name;
+  $('prevText').textContent = A.PRICES_FINAL ? '' : "Prices aren't set yet, so every hat is free to try for now.";
+  const b = $('buyBtn');
+  if (account.hat === h.id) { b.textContent = 'Wearing it'; b.disabled = true; }
+  else { b.textContent = 'Wear this hat'; b.disabled = false; }
+}
+$('shelf').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; audio.click(); shopPick = it.dataset.hat; openShop(); });
+$('buyBtn').addEventListener('click', () => {
+  if (!account.owned.includes(shopPick)) account.owned.push(shopPick);
+  account.hat = shopPick; A.saveAccount(account); audio.sparkle(null); openShop();
+});
+document.querySelectorAll('.soonTab').forEach(t => t.addEventListener('click', () => { $('soonText').textContent = 'More cosmetics are coming soon: outfits, beards and eyepatches, shoulder pets and gun skins.'; show('soon'); }));
+function startShop3d() {
+  const r = new THREE.WebGLRenderer({ canvas: $('shop3d'), antialias: true });
+  r.setPixelRatio(Math.min(2, devicePixelRatio)); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; r.setScissorTest(true);
+  const s = new THREE.Scene(); s.background = new THREE.Color('#1c1008');
+  const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
+  s.add(new THREE.HemisphereLight(0xffe2b8, 0x2a1408, 0.75));
+  const lamp = new THREE.PointLight(0xffc870, 40, 14, 1.6); lamp.position.set(-1, 3, 2.5); lamp.castShadow = true; s.add(lamp);
+  const rim = new THREE.DirectionalLight(0x9fc4ff, 0.8); rim.position.set(-4, 3, -3); s.add(rim);
+  const tex = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = c.height = 4; return c; })());
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshLambertMaterial({ color: 0x7a5232 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(20, 6), new THREE.MeshLambertMaterial({ color: 0x4a2c18 })); wall.position.set(0, 3, -2); s.add(wall);
+  const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 0.12, 12), new THREE.MeshLambertMaterial({ color: 0x4a2e1a, flatShading: true })); pl.position.set(-2.05, 0.06, 0); s.add(pl);
+  let avatar = null;
+  const fake = { pirates: [] };
+  function makeAvatar() {
+    if (avatar) s.remove(avatar.views[0].g);
+    const pp = { id: 0, name: account.name, cosmetics: { hat: shopPick }, home: { id: 0 }, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, walkPhase: 0, gun: () => 'musket', planks: 0 };
+    avatar = new PiratesView(s, { pirates: [pp] }, colorsFor());
+    const g = avatar.views[0].g; g.position.set(-2.05, 0.12, 0); g.rotation.y = 0.45; avatar.views[0].tag.visible = false;
+    for (const k in avatar.views[0].guns) avatar.views[0].guns[k].visible = k === 'musket';
+    avatar.views[0].armR.rotation.x = -0.3;
+  }
+  makeAvatar();
+  const slots = () => [...document.querySelectorAll('.slot')].map((el, i) => {
+    const sc = new THREE.Scene();
+    sc.add(new THREE.HemisphereLight(0xfff4e0, 0x6a4a30, 1.6));
+    const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(1, 2, 2); sc.add(d);
+    const hat = makeHat(el.dataset.hat); sc.add(hat);
+    const c = new THREE.PerspectiveCamera(30, 130 / 96, 0.1, 20); c.position.set(0, 0.55, 1.55); c.lookAt(0, 0.12, 0);
+    return { el, sc, hat, c, phase: i * 0.7 };
+  });
+  let list = slots(), t = 0;
+  shopState = {
+    refresh() { list = slots(); makeAvatar(); },
+    frame(dt) {
+      t += dt;
+      const w = innerWidth, h = innerHeight;
+      r.setSize(w, h, false);
+      cam.aspect = w / h; cam.position.set(-1.6, 1.4, 5.6); cam.lookAt(-2.05, 1.2, 0);
+      cam.setViewOffset(w, h, -w * 0.36, h * 0.1, w, h);
+      r.setScissor(0, 0, w, h); r.setViewport(0, 0, w, h);
+      r.render(s, cam);
+      for (const sl of list) {
+        const b = sl.el.getBoundingClientRect(), y = h - b.bottom;
+        r.setScissor(b.left, y, b.width, b.height); r.setViewport(b.left, y, b.width, b.height);
+        sl.hat.rotation.y = t * 1.3 + sl.phase;
+        r.autoClear = false; r.clearDepth(); r.render(sl.sc, sl.c); r.autoClear = true;
+      }
+    },
+  };
+}
+function closeShop() { /* the shop canvas just sits hidden */ }
+
+// ---------------- input ----------------
+const keys = new Set();
+let mouseDown = false, rightDown = false, locked = P.has('test');
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (!game) return;
+  if (e.code === 'Tab') { e.preventDefault(); $('board').classList.remove('hidden'); game.drawBoard(); }
+  if (e.code === 'Digit1') game.local && (game.local.input.slot = 1);
+  if (e.code === 'Digit2') game.local && (game.local.input.slot = 2);
+  if (e.code === 'KeyM') { audio.muted = !audio.muted; audio.applyVolume(); }
+  if (e.code === 'Escape' && current === 'pause') resume();
+});
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Tab') $('board').classList.add('hidden'); });
+addEventListener('mousedown', e => { if (!game || !locked) return; if (e.button === 0) mouseDown = true; if (e.button === 2) rightDown = true; });
+addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
+addEventListener('contextmenu', e => { if (game) e.preventDefault(); });
+addEventListener('wheel', e => { if (game && game.local && locked) game.local.input.slot = game.local.slot === 'primary' ? 2 : 1; });
+addEventListener('mousemove', e => {
+  if (!game || !locked || !game.local) return;
+  const p = game.local;
+  const k = 0.0022 * settings.sens * (p.manning || p.inPC ? 0.55 : 1);
+  p.input.dyaw -= e.movementX * k;
+  p.input.dpitch -= e.movementY * k * (settings.invert ? -1 : 1);
+});
+W.renderer.domElement.addEventListener('click', () => { if (game && current === 'hud' && !locked) W.renderer.domElement.requestPointerLock?.(); });
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === W.renderer.domElement || P.has('test');
+  if (!locked && game && current === 'hud' && game.match.state !== 'over' && !game.noLock) pause();
+});
+function pause() { if (!game) return; game.paused = true; show('pause'); }
+function resume() { if (!game) return; game.paused = false; show('hud'); W.renderer.domElement.requestPointerLock?.(); }
+$('resume').addEventListener('click', resume);
+$('quit').addEventListener('click', () => endGame(false));
+$('again').addEventListener('click', () => startGame(game ? game.opts : { ships: 2, difficulty: 'normal' }));
+$('toMenu').addEventListener('click', () => endGame(false));
+
+// ---------------- a game ----------------
+const TIPS = [
+  'A lit powder keg can be defused. Stand still right next to it and hold <kbd>F</kbd> for one second. Moving cancels it!',
+  'Smash their respawn platforms. Once all four are gone, their pirates stay out when they go down.',
+  'Planks from the barrels in the hold can go anywhere: patch holes, cover gaps, even make a bridge.',
+  'The player cannon needs 20 seconds between launches, and anyone can use any ship\'s one. Guard yours!',
+  'A cannonball landing close by can blow pirates clean overboard. Don\'t stand near the edge.',
+  'Climb the crow\'s nest with <kbd>E</kbd> at the main mast for a musket sniper perch.',
+  'Swap between the musket and the blunderbuss at the weapon rack. Smash theirs and they\'re stuck.',
+  'A cannonball that hits a keg sets it off right where it is. Keep yours somewhere safe.',
+];
+const LOAD_LINES = ['Hoisting the sails…', 'Loading the cannons…', 'Swabbing the decks…', 'Filling the plank barrels…', 'Hiding the powder keg…', 'Feeding the parrot…'];
+
+async function startGame(opts) {
+  audio.start();
+  if (game) { W.scene.remove(game.root); W.camera.remove(game.vm); game = null; }
+  show('loading');
+  $('tipText').innerHTML = TIPS[(Math.random() * TIPS.length) | 0];
+  const L = C.LAYOUTS[opts.ships];
+  $('loadInfo').innerHTML = `Practice &middot; <b>${opts.ships} ships</b><br>${L.crew} pirates per ship &middot; bots fill the gaps`;
+  const step = async (pct) => {
+    $('loadBar').style.width = pct + '%'; $('loadPct').textContent = pct + '%';
+    $('loadStatus').textContent = LOAD_LINES[Math.min(LOAD_LINES.length - 1, Math.floor(pct / 18))];
+    await new Promise(r => setTimeout(r, 60));
+  };
+  await step(5);
+  dropMenuWorld();
+  const spectate = P.has('spectate') || opts.spectate;
+  const match = new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: { hat: account.hat }, spectate, humanShip: 0 });
+  await step(25);
+  const root = new THREE.Group(); W.scene.add(root);
+  const colors = colorsFor();
+  const views = [];
+  for (const s of match.ships) { views.push(new ShipView(root, s, colors[s.id])); await step(25 + Math.round(45 * views.length / match.ships.length)); }
+  const pirates = new PiratesView(root, match, colors);
+  const kegs = new KegsView(root, match);
+  const fx = new Fx(root, colors);
+  await step(85);
+  game = new Game(match, opts, { root, views, pirates, kegs, fx, colors });
+  await step(100);
+  await new Promise(r => setTimeout(r, 250));
+  show('hud');
+  if (!spectate && !P.has('test')) { game.noLock = false; try { W.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch (e) { /* needs a click */ } }
+  audio.startMusic();
+}
+
+function endGame(fromResults) {
+  if (game) { W.scene.remove(game.root); W.camera.remove(game.vm); game = null; }
+  if (document.pointerLockElement) document.exitPointerLock();
+  buildMenuWorld();
+  show('home');
+}
+
+class Game {
+  constructor(match, opts, v) {
+    this.match = match; this.opts = opts; Object.assign(this, v);
+    this.bots = new BotDirector(match);
+    this.local = match.pirates.find(p => p.isLocal) || null;
+    this.paused = false; this.acc = 0; this.shake = 0; this.feed = []; this.hudT = 0; this.resultsShown = false;
+    this.noLock = !this.local;
+    this.spectateT = 0;
+    // first-person hands
+    this.vm = new THREE.Group(); W.camera.add(this.vm);
+    this.vmGuns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
+    for (const k in this.vmGuns) { const g = this.vmGuns[k]; g.position.set(0.24, -0.25, -0.55); g.scale.setScalar(0.75); g.visible = false; this.vm.add(g); }
+    this.vmGuns.flintlock.scale.setScalar(1.1);
+    this.vmKeg = I.powderKeg(); this.vmKeg.position.set(0, -0.85, -0.8); this.vmKeg.scale.setScalar(0.8); this.vmKeg.visible = false; this.vm.add(this.vmKeg);
+    this.vmPlanks = new THREE.Group();
+    for (let n = 0; n < 2; n++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.6), new THREE.MeshLambertMaterial({ color: 0xc79a63 })); pk.position.set(-0.3, -0.3 + n * 0.03, -0.55); pk.rotation.y = 0.25; this.vmPlanks.add(pk); }
+    this.vm.add(this.vmPlanks);
+    this.recoil = 0;
+    // plank ghost
+    this.ghost = new THREE.Mesh(new THREE.BoxGeometry(C.PLANK.len, C.PLANK.thick, C.PLANK.wide), new THREE.MeshBasicMaterial({ color: 0x7dff8a, transparent: true, opacity: 0.4, depthWrite: false }));
+    this.ghost.visible = false; this.root.add(this.ghost);
+    this.buildShipTop();
+  }
+
+  // ---------- per frame ----------
+  frame(dt) {
+    const m = this.match, p = this.local;
+    if (!this.paused) {
+      this.acc += Math.min(dt, 0.1);
+      while (this.acc >= 1 / 60) {
+        this.acc -= 1 / 60;
+        if (p) this.readInput(p);
+        this.bots.update(1 / 60);
+        m.update(1 / 60);
+        this.handleEvents();
+      }
+    }
+    const t = m.t;
+    for (const v of this.views) v.update(t);
+    this.updateCamera(dt);
+    this.pirates.update(t, p && p.alive && !p.flying ? p.id : -1, W.camera.position);
+    this.kegs.update(t);
+    for (const s of m.ships) if (s.keg.state === 'lit') this.fx.sparks(s.keg.ship.toWorld(new THREE.Vector3(s.keg.pos.x + 0.2, s.keg.pos.y + 0.9, s.keg.pos.z)));
+    this.updateGuide(t);
+    this.fx.update(dt, m);
+    this.updateViewModel(dt);
+    W.update(t, W.camera.position);
+    audio.setListener(W.camera.position.x, W.camera.position.y, W.camera.position.z, this.camYaw || 0);
+    this.hudT -= dt;
+    if (this.hudT <= 0) { this.hudT = 0.1; this.updateHud(); }
+    this.updateLiveHud(t);
+    if (m.state === 'over' && m.overT > 3 && !this.resultsShown) this.showResults();
+  }
+
+  readInput(p) {
+    const inp = p.input;
+    inp.mx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    inp.mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    inp.jump = keys.has('Space');
+    inp.use = keys.has('KeyE');
+    inp.alt = keys.has('KeyF');
+    inp.place = keys.has('KeyR') || rightDown;
+    inp.fire = mouseDown && locked;
+  }
+
+  firstPerson() {
+    const p = this.local;
+    return p && p.alive && !p.manning && !p.inPC && !p.flying;
+  }
+
+  // ---------- camera ----------
+  updateCamera(dt) {
+    const m = this.match, p = this.local, cam = W.camera;
+    const V3 = () => new THREE.Vector3();
+    let pos, look = null, quat = null;
+    if (p && p.alive) {
+      const s = p.ship;
+      if (p.flying) {
+        const dir = p.flyVel.clone().normalize();
+        pos = p.flyPos.clone().addScaledVector(dir, -3).add(V3().set(0, 1.2, 0));
+        look = p.flyPos.clone().addScaledVector(dir, 6);
+      } else if (p.manning) {
+        const c = p.manning;
+        pos = s.toWorld(V3().set(c.pivot.x - Math.sin(c.yaw) * 2.6, c.pivot.y + 1.35, c.pivot.z - Math.cos(c.yaw) * 2.6));
+        const d = V3().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
+        look = s.toWorld(V3().copy(c.pivot).addScaledVector(d, 14));
+      } else if (p.inPC) {
+        const c = p.inPC;
+        const base = V3().copy(c.pos).add(V3().set(0, 0.7, 0));
+        pos = s.toWorld(V3().set(base.x - Math.sin(c.yaw) * 3.2, base.y + 2.0, base.z - Math.cos(c.yaw) * 3.2));
+        const d = V3().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
+        look = s.toWorld(base.addScaledVector(d, 14));
+      } else {
+        pos = s.toWorld(V3().set(p.pos.x, p.pos.y + C.EYE, p.pos.z));
+        quat = s.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch, p.yaw + Math.PI, 0, 'YXZ')));
+      }
+    } else {
+      // knocked out or watching: circle over a ship, or over the whole ring
+      this.spectateT += dt;
+      const focus = p && !p.out && !p.home.out ? p.home : null;
+      if (focus) {
+        const a = this.spectateT * 0.25;
+        pos = V3().set(focus.cx + Math.cos(a) * 18, 11, focus.cz + Math.sin(a) * 18);
+        look = V3().set(focus.cx, 2, focus.cz);
+      } else {
+        const R = C.LAYOUTS[m.n].radius, a = this.spectateT * 0.08;
+        pos = V3().set(Math.cos(a) * R * 1.7, R * 0.95, Math.sin(a) * R * 1.7);
+        look = V3().set(0, 0, 0);
+      }
+    }
+    cam.position.copy(pos);
+    if (quat) cam.quaternion.copy(quat); else cam.lookAt(look);
+    if (this.shake > 0 && settings.shake) {
+      cam.position.add(V3().set((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake));
+      this.shake = Math.max(0, this.shake - dt * 1.5);
+    } else this.shake = 0;
+    const fw = V3().set(0, 0, -1).applyQuaternion(cam.quaternion);
+    this.camYaw = Math.atan2(-fw.x, -fw.z) + Math.PI;
+    if (cam.fov !== settings.fov) { cam.fov = settings.fov; cam.updateProjectionMatrix(); }
+  }
+
+  updateGuide(t) {
+    const p = this.local;
+    if (!p || !p.alive || !settings.guide) { this.fx.hideGuide(); return; }
+    if (p.manning) { const mm = this.match.cannonMuzzle(p.manning); this.fx.showGuide(mm.pos, mm.dir, t, mm.speed); }
+    else if (p.inPC) { const mm = this.match.pcMuzzle(p.inPC); this.fx.showGuide(mm.pos, mm.dir, t, mm.speed); }
+    else this.fx.hideGuide();
+    // plank ghost
+    const gh = this.firstPerson() ? this.match.plankGhost(p) : null;
+    this.ghost.visible = !!gh;
+    if (gh) {
+      this.ghost.position.copy(gh.ship.toWorld(gh.c));
+      this.ghost.quaternion.copy(gh.ship.quat).multiply(gh.q);
+      this.ghost.material.color.set(gh.blocked ? 0xff5040 : 0x7dff8a);
+    }
+  }
+
+  updateViewModel(dt) {
+    const p = this.local, fp = this.firstPerson();
+    this.vm.visible = !!fp;
+    if (!fp) return;
+    const gun = p.gun();
+    for (const k in this.vmGuns) this.vmGuns[k].visible = !p.keg && k === gun;
+    this.vmKeg.visible = !!p.keg;
+    this.vmPlanks.visible = p.planks > 0 && !p.keg;
+    this.recoil = Math.max(0, this.recoil - dt * 5);
+    const bob = Math.sin(p.walkPhase) * 0.012 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 3);
+    const g = this.vmGuns[gun];
+    g.position.set(0.24, -0.25 + bob - this.recoil * 0.03, -0.55 + this.recoil * 0.12);
+    g.rotation.set(this.recoil * 0.25, 0.04, 0);
+  }
+
+  // ---------- events: effects, sounds, kill feed ----------
+  handleEvents() {
+    const m = this.match, p = this.local, fx = this.fx;
+    const name = id => { const q = m.pirates[id]; return q ? `<span style="color:${this.colors[q.home.id]}">${q.isLocal ? 'You' : q.name}</span>` : ''; };
+    const camPos = W.camera.position;
+    for (const e of m.events) {
+      switch (e.type) {
+        case 'fire': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (e.pos.distanceTo(camPos) < 10) this.shake = Math.max(this.shake, 0.25); break;
+        case 'impact': fx.impact(e.pos); audio.crack(e.pos, true); if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
+        case 'splash': fx.splash(e.pos, e.big); if (e.big) audio.splash(e.pos, true); break;
+        case 'gunshot': fx.gunSmoke(e.from.clone().addScaledVector(e.dir, 0.6), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1; break;
+        case 'hit': fx.redPixels(e.pos, 8); audio.thud(e.pos); if (p && e.by === p.id) this.hitmark(); break;
+        case 'down':
+          fx.redPixels(e.pos, 22, true);
+          if (e.by != null) this.addFeed(`${name(e.by)} ${e.cause === 'sea' ? 'knocked' : e.cause === 'shot' ? 'shot' : 'blew up'} ${name(e.id)}${e.cause === 'sea' ? ' overboard' : ''}`);
+          else if (e.cause === 'sea') this.addFeed(`${name(e.id)} fell in the sea`);
+          if (p && e.id === p.id) this.shake = 0.3;
+          break;
+        case 'kegLit': audio.hiss(e.pos, 1.2); if (p && e.ship === p.home.id && e.home !== p.home.id) this.toast('Keg lit on your ship!'); if (p && e.id === p.id) this.toast('Fuse lit! Run!'); break;
+        case 'kegDefused': audio.click(); this.addFeed(`${name(e.id)} defused a keg`); break;
+        case 'kegBoom': fx.kegBoom(e.pos); audio.bigBoom(e.pos); this.shake = Math.max(this.shake, Math.max(0.2, 1.2 - e.pos.distanceTo(camPos) / 30)); this.addFeed(`${m.ships[e.home].name}'s keg blew up on ${m.ships[e.ship].name}!`); break;
+        case 'kegLost': this.addFeed(`${m.ships[e.ship].name}'s keg sank`); break;
+        case 'launch': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (p && e.id !== p.id) this.addFeed(`${name(e.id)} launched across!`); break;
+        case 'land': if (p && e.id === p.id) this.toast(`Landed on ${m.ships[e.ship].name}!`); break;
+        case 'gearBroken': fx.impact(e.pos); if (e.kind === 'platform' && p && e.ship === p.home.id) this.toast('A respawn platform is smashed!'); if (e.kind === 'pcannon' || e.kind === 'rack' || e.kind === 'mast') this.addFeed(`${m.ships[e.ship].name} lost their ${{ pcannon: 'player cannon', rack: 'weapon rack', mast: "crow's nest" }[e.kind]}`); break;
+        case 'grab': audio.knock(e.pos); break;
+        case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
+        case 'rack': if (p && e.id === p.id) this.toast(`Picked up the ${C.GUNS[e.gun].name}`); break;
+        case 'denied': if (p && e.id === p.id) this.toast('The player cannon is still cooling down'); break;
+        case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
+        case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
+        case 'over': audio.bell(1); break;
+      }
+    }
+  }
+  addFeed(html) {
+    this.feed.unshift({ html, t: 6 });
+    this.feed = this.feed.slice(0, 5);
+    $('feed').innerHTML = this.feed.map(f => `<div>${f.html}</div>`).join('');
+  }
+  toast(text) { const el = $('toast'); el.textContent = text; el.style.opacity = 1; clearTimeout(this.toastT); this.toastT = setTimeout(() => { el.style.opacity = 0; }, 1800); }
+  big(text, secs) { const el = $('big'); el.textContent = text; clearTimeout(this.bigT); this.bigT = setTimeout(() => { el.textContent = ''; }, secs * 1000); }
+  hitmark() { const el = $('cross'); el.classList.add('hitmark'); clearTimeout(this.hmT); this.hmT = setTimeout(() => el.classList.remove('hitmark'), 150); }
+
+  // ---------- HUD ----------
+  buildShipTop() {
+    const m = this.match, n = m.n, mini = n > 2, home = this.local ? this.local.home : null;
+    const board = s => `<div class="board nail sb${mini ? ' mini' : ''}${home === s ? ' mine' : ''}" data-ship="${s.id}"><div class="row"><span>${s.name}${home === s && !mini ? '<span class="you">YOU</span>' : ''}</span><span class="pct"></span></div><div class="hb"><i style="background:${this.colors[s.id]}"></i><span class="mark"></span></div><div class="plats"></div></div>`;
+    const half = n / 2;
+    $('shipTop').innerHTML = m.ships.slice(0, half).map(board).join('') + '<div class="board tclock"><div class="t" id="clock">10:00</div><small>left</small></div>' + m.ships.slice(half).map(board).join('');
+  }
+
+  updateHud() {
+    const m = this.match, p = this.local;
+    // ship boards
+    for (const el of document.querySelectorAll('.sb')) {
+      const s = m.ships[Number(el.dataset.ship)];
+      el.classList.toggle('out', s.out);
+      el.querySelector('.pct').textContent = s.out ? 'OUT' : Math.round(s.health * 100) + '%';
+      el.querySelector('.hb i').style.width = (s.health * 100) + '%';
+      const left = s.intactPlatforms().length;
+      el.querySelector('.plats').innerHTML = [0, 1, 2, 3].map(i => `<span class="plat${i < left ? '' : ' gone'}"></span>`).join('') + (m.n === 2 ? `<span style="margin-left:6px">${left} respawn${left === 1 ? '' : 's'} left</span>` : '');
+    }
+    const left = Math.max(0, C.MATCH_TIME - m.time);
+    $('clock').textContent = m.state === 'countdown' ? Math.ceil(m.countdown) : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    if (m.state === 'countdown' && m.countdown < 3.4) $('big').textContent = Math.ceil(m.countdown);
+    for (const f of this.feed) f.t -= 0.1;
+    if (this.feed.length && this.feed[this.feed.length - 1].t <= 0) { this.feed.pop(); $('feed').innerHTML = this.feed.map(f => `<div>${f.html}</div>`).join(''); }
+    const hasLocal = !!p;
+    for (const id of ['meBoard', 'pcBoard', 'plankBoard', 'gun1', 'gun2', 'cross']) $(id).style.display = hasLocal ? '' : 'none';
+    if (!p) { $('prompt').innerHTML = this.spectateLine(); $('dead').classList.add('hidden'); return; }
+    // me
+    $('meNm').textContent = p.name;
+    $('meHp').textContent = p.alive ? Math.max(0, Math.round(p.health)) : 0;
+    $('meHpBar').style.width = Math.max(0, p.alive ? p.health : 0) + '%';
+    $('meHpBar').style.background = 'linear-gradient(#e0574a,#a8261c)';
+    const crew = m.pirates.filter(q => q.home === p.home);
+    $('crewDots').innerHTML = 'Crew ' + crew.map(q => `<span class="dot${q.out ? ' out' : q.alive ? '' : ' down'}" style="background:${this.colors[p.home.id]}"></span>`).join('');
+    // kit
+    const pc = p.ship.pcannon;
+    $('pcBoard').innerHTML = pc.broken ? 'Player cannon <b>smashed</b>' : pc.cooldown > 0 ? `Player cannon <b>${Math.ceil(pc.cooldown)}s</b>` : 'Player cannon <b>ready</b>';
+    $('plankBoard').innerHTML = `<span class="ic">${[0, 1, 2, 3].map(i => `<i class="${i < p.planks ? '' : 'empty'}"></i>`).join('')}</span><span class="nm">${p.planks} / ${C.PLANK_CARRY} planks</span><kbd>R</kbd>`;
+    const g1 = C.GUNS[p.primary], g2 = C.GUNS.flintlock;
+    const rl = id => 1 - p.reload[id] / C.GUNS[id].reload;
+    $('gun1').className = 'board gun' + (p.slot === 'primary' ? ' on' : '');
+    $('gun1').innerHTML = `<div class="k">1 &middot; main gun</div><div class="nm">${g1.name}</div><div class="rl"><i style="width:${rl(p.primary) * 100}%;background:${rl(p.primary) >= 1 ? '#4f9a3a' : '#c9962a'}"></i></div>`;
+    $('gun2').className = 'board gun' + (p.slot === 'secondary' ? ' on' : '');
+    $('gun2').innerHTML = `<div class="k">2 &middot; sidearm</div><div class="nm">${g2.name}</div><div class="rl"><i style="width:${rl('flintlock') * 100}%;background:${rl('flintlock') >= 1 ? '#4f9a3a' : '#c9962a'}"></i></div>`;
+    // knocked out
+    const dead = $('dead');
+    if (!p.alive && m.state !== 'over') {
+      dead.classList.remove('hidden');
+      if (p.out) {
+        $('deadTitle').textContent = 'Out!';
+        $('deadWhy').textContent = p.home.out ? `${p.home.name} is out of the game.` : 'Your respawn platforms are all smashed.';
+        $('deadCount').textContent = 'Watching the rest of the battle…';
+      } else {
+        $('deadTitle').textContent = 'Knocked out!';
+        $('deadWhy').textContent = '';
+        $('deadCount').textContent = `Back on a respawn platform in ${Math.ceil(p.respawnT)}…`;
+      }
+    } else dead.classList.add('hidden');
+    $('lockHint').classList.toggle('hidden', locked || m.state === 'over' || !p.alive);
+    $('prompt').innerHTML = this.promptLine();
+  }
+
+  spectateLine() { return 'Watching the bots'; }
+
+  promptLine() {
+    const m = this.match, p = this.local;
+    if (!p.alive || m.state === 'over') return '';
+    if (p.flying) return 'Wheee!';
+    if (p.manning) { const c = p.manning; return c.reload > 0 ? `Reloading… ${c.reload.toFixed(1)}s &nbsp; <kbd>E</kbd> let go` : 'Click to fire &nbsp; <kbd>E</kbd> let go'; }
+    if (p.inPC) return `Aim, then click to launch yourself${p.keg ? ' and the keg' : ''} &nbsp; <kbd>E</kbd> climb out`;
+    if (p.inNest) return '<kbd>E</kbd> climb down';
+    // a lit keg right here?
+    for (const s of m.ships) {
+      const k = s.keg;
+      if (k.state === 'lit' && k.ship === p.ship && Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < 1.7 && Math.abs(k.pos.y - p.pos.y) < 1.3) return `Hold <kbd>F</kbd> to defuse: stand still! (${Math.max(0, k.fuse).toFixed(1)}s)`;
+    }
+    const tgt = m.useTarget(p);
+    const plank = p.planks > 0 ? ' &nbsp; <kbd>R</kbd> put down a plank' : '';
+    if (p.keg) return (tgt && tgt.kind === 'pcannonKeg' ? '<kbd>E</kbd> climb into the player cannon with the keg' : '<kbd>F</kbd> light the keg &nbsp; <kbd>E</kbd> put it down');
+    if (!tgt) return plank.replace(' &nbsp; ', '');
+    const t = tgt.thing;
+    const lines = {
+      cannon: () => '<kbd>E</kbd> man the cannon',
+      pcannon: () => t.cooldown > 0 ? `Player cannon cooling down (${Math.ceil(t.cooldown)}s)` : '<kbd>E</kbd> climb into the player cannon',
+      barrel: () => p.planks >= C.PLANK_CARRY ? 'Your arms are full of planks' : '<kbd>E</kbd> grab 2 planks',
+      rack: () => `<kbd>E</kbd> swap to the ${C.GUNS[p.primary === 'musket' ? 'blunderbuss' : 'musket'].name}`,
+      mast: () => "<kbd>E</kbd> climb the crow's nest",
+      keg: () => t.home === p.home ? '<kbd>E</kbd> pick up your keg' : `<kbd>E</kbd> pick up ${t.home.name}'s keg`,
+    };
+    const line = lines[tgt.kind] ? lines[tgt.kind]() : '';
+    return line + plank;
+  }
+
+  updateLiveHud(t) {
+    const m = this.match, p = this.local;
+    // keg warning: a lit keg on your own ship
+    const lit = p ? m.ships.map(s => s.keg).find(k => k.state === 'lit' && k.ship === p.home) : null;
+    $('vignette').style.opacity = lit && m.state === 'play' ? (0.55 + Math.sin(t * 8) * 0.35) : 0;
+    const al = $('kegAlert');
+    if (lit && m.state === 'play') { al.classList.remove('hidden'); al.innerHTML = `Keg lit on your ship! <small>Find it and hold <kbd>F</kbd> next to it &middot; ${Math.max(0, lit.fuse).toFixed(1)}s</small>`; }
+    else al.classList.add('hidden');
+    const hb = $('holdBar');
+    if (p && p.defuseT > 0) { hb.style.display = 'block'; hb.firstElementChild.style.width = (p.defuseT / C.KEG_DEFUSE * 100) + '%'; } else hb.style.display = 'none';
+    $('cross').style.display = p && this.firstPerson() ? '' : 'none';
+  }
+
+  drawBoard() {
+    const m = this.match;
+    $('board').innerHTML = m.ships.map(s => {
+      const crew = m.pirates.filter(q => q.home === s);
+      return `<div><h4 style="color:${this.colors[s.id]}">${s.name} ${s.out ? '(out)' : Math.round(s.health * 100) + '%'}</h4><table><tr><th>Pirate</th><th>KOs</th><th>Planks</th></tr>${crew.map(q => `<tr class="${q.isLocal ? 'you-row' : ''}"><td>${q.name}${q.out ? ' (out)' : ''}</td><td>${q.stats.knockouts}</td><td>${q.stats.planks}</td></tr>`).join('')}</table></div>`;
+    }).join('');
+  }
+
+  showResults() {
+    this.resultsShown = true;
+    const m = this.match, p = this.local;
+    if (document.pointerLockElement) document.exitPointerLock();
+    const won = p && m.winner === p.home;
+    $('resTitle').textContent = !p ? (m.winner ? `${m.winner.name} wins!` : 'Nobody wins!') : won ? 'Victory!' : m.winner ? `${m.winner.name} wins` : 'Nobody wins';
+    $('resTitle').className = won ? 'win' : p ? 'lose' : '';
+    $('resWhy').textContent = { last: 'Last ship afloat.', time: 'Time ran out: the healthiest ship wins.', none: 'Every ship went down.' }[m.why] || '';
+    if (p) {
+      const st = p.stats, R = C.REWARDS;
+      const parts = [['for playing', R.played], ['for winning', won ? R.win : 0], [`${st.knockouts} knockouts`, st.knockouts * R.knockout], [`${st.blocks} blocks smashed`, Math.floor(st.blocks / R.blockPer)], [`${st.planks} planks`, st.planks * R.plank], [`${st.kegs} keg${st.kegs === 1 ? '' : 's'} blown`, st.kegs * R.keg]].filter(x => x[1] > 0);
+      const total = parts.reduce((a, x) => a + x[1], 0);
+      account.doubloons += total;
+      account.stats.matches++; if (won) account.stats.wins++;
+      account.stats.knockouts += st.knockouts; account.stats.planks += st.planks; account.stats.kegs += st.kegs;
+      A.saveAccount(account);
+      $('resCoins').innerHTML = `<span class="coin"></span> +${total} doubloons <small>(${parts.map(x => `${x[0]} ${x[1]}`).join(' · ')})</small>`;
+    } else $('resCoins').innerHTML = '';
+    $('resTable').innerHTML = m.ships.map(s => {
+      const crew = m.pirates.filter(q => q.home === s);
+      return `<div><h4 style="color:${this.colors[s.id]}">${s.name}${m.winner === s ? ' (winner)' : ''}</h4><table><tr><th>Pirate</th><th>KOs</th><th>Hits</th><th>Planks</th><th>Kegs</th></tr>${crew.map(q => `<tr class="${q.isLocal ? 'you-row' : ''}"><td>${q.name}</td><td>${q.stats.knockouts}</td><td>${q.stats.hits}</td><td>${q.stats.planks}</td><td>${q.stats.kegs}</td></tr>`).join('')}</table></div>`;
+    }).join('');
+    show('results');
+  }
+}
+
+// ---------------- the main loop ----------------
+let last = performance.now(), menuT = 0, frames = 0;
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (game && current !== 'shop') { try { game.frame(dt); } catch (e) { console.error(e); } }
+  else if (current === 'shop' && shopState) shopState.frame(dt);
+  else if (menuWorld) {
+    menuT += dt;
+    const m = menuWorld.m;
+    m.t += dt; for (const s of m.ships) s.updateTransform(m.t);
+    for (const v of menuWorld.views) v.update(m.t);
+    const s = m.ships[0];
+    W.camera.position.copy(s.toWorld(new THREE.Vector3(-4.6, 5.9, -3.6)));
+    W.camera.lookAt(s.toWorld(new THREE.Vector3(-1.8, 4.6, 1.6)));
+    menuWorld.avatar.update(m.t, -1, W.camera.position);
+    menuWorld.avatar.views[0].tag.visible = false;
+    W.update(m.t, W.camera.position);
+  }
+  if (current !== 'shop') W.renderer.render(W.scene, W.camera);
+  window.__frames = ++frames;
+  requestAnimationFrame(loop);
+}
+buildMenuWorld();
+applySettings();
+show('home');
+requestAnimationFrame(loop);
+
+// handy for testing in the browser console
+window.__tb = { get game() { return game; }, startGame, show };
+if (P.has('autostart')) startGame({ ships: Number(P.get('ships') || 2), difficulty: P.get('diff') || 'normal', spectate: P.has('spectate') });

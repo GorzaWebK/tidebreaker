@@ -1,283 +1,329 @@
-// The match itself: two ships, twelve pirates, cannons and cannonballs.
-// This file has no drawing code, so the same rules can later run on an online host.
+// The match: a ring of ships, their crews, cannons, guns, planks, kegs and the player cannon.
+// No drawing code in here, so the same rules can later run on an online host.
 import * as THREE from 'three';
 import * as C from './config.js';
-import { ShipGrid, idx, cellCenter, toCell, floorLayer, HULL, TRIM, DECK } from './shipgrid.js';
+import { ShipGrid, shipSpec, HULL, DECK, RAIL, TRIM, STAIR, FLOOR } from './shipgrid.js';
 import { waveHeight } from './waves.js';
 
-const { CELL, NX, NY, NZ, DECK_J } = C;
-const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
+const { CELL, NY, DECK_J } = C;
+const V = () => new THREE.Vector3();
+const tA = V(), tB = V(), tC = V(), tD = V();
+const tQ = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
 
-const PIRATE_NAMES = {
-  blue: ['Captain Kai', 'Salty Sam', 'Barnacle Bea', 'Gully', 'Old Pip', 'Mags', 'Finn', 'Doubloon Dot'],
-  red: ['Captain Rook', 'Scurvy Sid', 'Red Rosa', 'Bilge', 'Hook-Eye Hal', 'Pegs', 'Nell', 'Cutlass Cass'],
-};
+const NAMES = [
+  'Salty Sam', 'Barnacle Bea', 'Gully', 'Old Pip', 'Mags', 'Finn', 'Doubloon Dot', 'Scurvy Sid', 'Red Rosa', 'Bilge',
+  'Hook-Eye Hal', 'Pegs', 'Nell', 'Cutlass Cass', 'Captain Rook', 'Squid', 'Mad Meg', 'Tiny Tom', 'Bosun Bo', 'Lucky Lou',
+  'Patch', 'Wobbly Will', 'Crab', 'Ruby', 'Jonah', 'Marlin', 'Skipper', 'Gale', 'Pickles', 'Inky', 'Shanty', 'Kipper',
+];
 
+// ---------------- ships ----------------
 export class Ship {
-  constructor(team, zc, yaw) {
-    this.team = team;
-    this.grid = new ShipGrid();
-    this.zc = zc;
-    this.yaw = yaw;
-    this.matrix = new THREE.Matrix4();
-    this.inv = new THREE.Matrix4();
-    this.quat = new THREE.Quaternion();
-    this.pos = new THREE.Vector3();
-    this.cannons = C.CANNON_I.map((ci, n) => new Cannon(this, n, ci));
-    this.masts = [
-      { i: 16, hp: 4, fallen: false, fallT: 0, x: 0 },
-      { i: 29, hp: 4, fallen: false, fallT: 0, x: 0 },
-    ];
-    for (const m of this.masts) m.x = (m.i + 0.5) * CELL - NX * CELL / 2 + CELL / 2;
-    this.reset();
+  constructor(match, id, n, layout) {
+    this.match = match;
+    this.id = id;
+    this.name = C.SHIP_NAMES[id];
+    this.spec = shipSpec(layout.nx, layout.nz, layout.cannons);
+    this.grid = new ShipGrid(this.spec);
+    const th = -Math.PI / 2 + id * Math.PI * 2 / n;
+    this.cx = Math.cos(th) * layout.radius;
+    this.cz = Math.sin(th) * layout.radius;
+    this.yaw = Math.atan2(-Math.cos(th), -Math.sin(th));
+    this.pos = V(); this.quat = new THREE.Quaternion();
+    this.matrix = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.invQuat = new THREE.Quaternion();
+    this.len = this.grid.nx * CELL; this.wid = this.grid.nz * CELL;
+    this.planks = [];
+    this.plankVersion = 0;
+    this.health = 1; this.healthT = 0;
+    this.out = false; this.outT = 0; this.sink = 0; this.list = 0;
+    this.buildGear();
+    this.updateTransform(0);
   }
-  reset() {
-    this.grid.reset();
-    this.water = 0;
-    this.sink = 0;
-    this.sinking = false;
-    this.sinkT = 0;
-    this.leaks = 0;
-    this.leakCells = [];
-    this.leakTimer = 0;
-    this.list = 0;
-    for (const c of this.cannons) c.reset();
-    for (const m of this.masts) { m.hp = 4; m.fallen = false; m.fallT = 0; }
+
+  floorTop(i) { return (this.grid.floorLayer(i) + 1) * CELL; }
+  at(i, k, y) { return V().set(this.grid.colX(i), y, this.grid.colZ(k)); }
+
+  buildGear() {
+    const g = this.grid, s = this.spec;
+    this.gear = [];
+    const add = o => { o.ship = this; o.broken = false; o.maxHp = o.hp; this.gear.push(o); return o; };
+    const floorCells = (i0, i1, k0, k1, j) => {
+      const out = [];
+      for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) if (g.type[g.idx(i, j, k)]) out.push(g.idx(i, j, k));
+      return out;
+    };
+    // cannons
+    this.cannons = s.cannonI.map((i, n) => add({
+      kind: 'cannon', n, i, hp: 4, r: 0.6, h: 0.9,
+      pos: V().set((i + 1) * CELL - g.nx * CELL / 2, (DECK_J + 1) * CELL, g.colZ(g.nz - 3) + CELL * 0.4),
+      pivot: V().set((i + 1) * CELL - g.nx * CELL / 2, (DECK_J + 1) * CELL + 0.55, g.colZ(g.nz - 3) + CELL * 0.4),
+      floor: floorCells(i, i + 1, g.nz - 4, g.nz - 3, DECK_J),
+      yaw: 0, pitch: 0.08, reload: 0, manner: null, recoil: 0,
+    }));
+    // player cannon on the forecastle
+    {
+      const { i, k } = s.pcannon, j = g.floorLayer(i);
+      this.pcannon = add({
+        kind: 'pcannon', i, hp: 4, r: 0.85, h: 1.3,
+        pos: V().set((i + 0.5) * CELL - g.nx * CELL / 2, (j + 1) * CELL, g.colZ(k)),
+        floor: floorCells(i - 1, i + 1, k - 1, k + 1, j),
+        yaw: 0, pitch: 0.6, cooldown: 0, occupant: null,
+      });
+      this.pcannon.mouth = V();
+    }
+    // plank barrels in the hold
+    this.barrels = s.barrels.map(({ i, k }) => add({ kind: 'barrel', i, hp: 2, r: 0.4, h: 1.0, pos: V().set(g.colX(i), CELL, g.colZ(k)), floor: floorCells(i, i, k, k, 0) }));
+    // weapon rack on deck
+    {
+      const { i, k } = s.rack, j = g.floorLayer(i);
+      this.rack = add({ kind: 'rack', i, hp: 2, r: 0.7, h: 1.6, pos: V().set(g.colX(i), (j + 1) * CELL, g.colZ(k)), floor: floorCells(i - 1, i + 1, k, k, j) });
+    }
+    // respawn platforms
+    this.platforms = s.platforms.map(({ i, k }, n) => {
+      const j = n === 2 ? 0 : g.floorLayer(i);
+      return add({ kind: 'platform', i, hp: 2, r: 0, h: 0.15, pos: V().set(g.colX(i), (j + 1) * CELL, g.colZ(k)), floor: floorCells(i - 1, i, k - 1, k, j) });
+    });
+    // masts (the main one has a crow's nest)
+    this.masts = s.masts.map((i, n) => add({
+      kind: 'mast', n, i, hp: 3, r: 0.3, h: 14,
+      pos: V().set((i + 0.5) * CELL - g.nx * CELL / 2 + CELL / 2, CELL, 0),
+      floor: [], fallT: 0, nestY: n === 0 ? (DECK_J + 1) * CELL + (g.nx > 40 ? 9.6 : 8.4) : null,
+    }));
+    // the powder keg, stored in the hold
+    const ks = s.kegSpot;
+    this.keg = { home: this, ship: this, state: 'stored', pos: V().set(g.colX(ks.i), CELL, g.colZ(ks.k)), vel: V(), carrier: null, fuse: 0, lighter: null };
   }
-  waterlineLocal() { return -C.SHIP_BASE_Y + this.sink; }
 
   updateTransform(t) {
-    const L = NX * CELL * 0.4, W = NZ * CELL * 0.45;
-    const cx = 0, cz = this.zc;
-    const hc = waveHeight(cx, cz, t);
-    const hb = waveHeight(cx + L, cz, t), hs = waveHeight(cx - L, cz, t);
-    const hp = waveHeight(cx, cz + W, t), hq = waveHeight(cx, cz - W, t);
-    const pitch = Math.atan2(hb - hs, 2 * L) * 0.6;
-    let roll = Math.atan2(hp - hq, 2 * W) * 0.6;
-    roll += this.list;
-    this.pos.set(cx, C.SHIP_BASE_Y + hc * 0.7 - this.sink, cz);
-    // ship yaw first, then the sea's pitch and roll in world space
-    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    const L = this.len * 0.4, W = this.wid * 0.45;
+    const fw = tA.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));   // local +z in the world
+    const ax = tB.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));  // local +x in the world
+    const h = (dx, dz) => waveHeight(this.cx + dx, this.cz + dz, t);
+    const hc = h(0, 0);
+    const hb = h(ax.x * L, ax.z * L), hs = h(-ax.x * L, -ax.z * L);
+    const hp = h(fw.x * W, fw.z * W), hq = h(-fw.x * W, -fw.z * W);
+    const pitch = Math.atan2(hb - hs, 2 * L) * 0.45;
+    const roll = Math.atan2(hp - hq, 2 * W) * 0.45 + this.list;
+    this.pos.set(this.cx, C.SHIP_BASE_Y + hc * 0.85 - this.sink, this.cz);
+    const qYaw = tQ.setFromAxisAngle(UP, this.yaw);
     const qSea = new THREE.Quaternion().setFromEuler(new THREE.Euler(-roll, 0, pitch, 'XYZ'));
-    this.quat.copy(qSea).multiply(qYaw);
+    this.quat.copy(qYaw).multiply(qSea);
     this.matrix.compose(this.pos, this.quat, new THREE.Vector3(1, 1, 1));
     this.inv.copy(this.matrix).invert();
+    this.invQuat.copy(this.quat).invert();
   }
-  toWorld(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.matrix); }
-  toLocal(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.inv); }
-  dirToWorld(v, out = new THREE.Vector3()) { return out.copy(v).applyQuaternion(this.quat); }
-  dirToLocal(v, out = new THREE.Vector3()) {
-    return out.copy(v).applyQuaternion(tmpQ.copy(this.quat).invert());
-  }
-}
-const tmpQ = new THREE.Quaternion();
+  toWorld(v, out = V()) { return out.copy(v).applyMatrix4(this.matrix); }
+  toLocal(v, out = V()) { return out.copy(v).applyMatrix4(this.inv); }
+  dirToWorld(v, out = V()) { return out.copy(v).applyQuaternion(this.quat); }
+  dirToLocal(v, out = V()) { return out.copy(v).applyQuaternion(this.invQuat); }
 
-export class Cannon {
-  constructor(ship, n, i) {
-    this.ship = ship;
-    this.n = n;
-    this.i = i;
-    // pivot sits over the two deck blocks i and i+1, one block in from the rail
-    this.pivot = new THREE.Vector3((i + 1) * CELL - NX * CELL / 2, (DECK_J + 1) * CELL + 0.55, (NZ / 2 - 1.6) * CELL);
-    this.reset();
+  // inside this ship's box (with a margin)?
+  near(local, m = 0.6) {
+    return Math.abs(local.x) < this.len / 2 + m && Math.abs(local.z) < this.wid / 2 + m && local.y > -0.5 && local.y < NY * CELL + 1;
   }
-  reset() {
-    this.yaw = 0; this.pitch = 0.08;
-    this.reload = 0;
-    this.hp = C.CANNON_HP;
-    this.broken = false;
-    this.rebuild = 0;
-    this.manner = null;
-    this.recoil = 0;
+
+  updateHealth() {
+    const pts = this.grid.intactCount() + this.planks.length * C.PLANK_WORTH;
+    this.health = Math.min(1, pts / this.grid.total);
   }
-  dirLocal(out = new THREE.Vector3()) {
-    const cp = Math.cos(this.pitch);
-    return out.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
-  }
-  muzzleLocal(out = new THREE.Vector3()) {
-    this.dirLocal(out);
-    return out.multiplyScalar(1.35).add(this.pivot);
-  }
-  // deck blocks the cannon stands on
-  baseCells() {
-    const k = Math.floor(this.pivot.z / CELL + NZ / 2);
-    return [idx(this.i, DECK_J, k), idx(this.i + 1, DECK_J, k)];
-  }
+
+  intactPlatforms() { return this.platforms.filter(p => !p.broken); }
 }
 
+// ---------------- pirates ----------------
 export class Pirate {
-  constructor(id, team, ship, name, isBot) {
-    this.id = id; this.team = team; this.ship = ship; this.name = name; this.isBot = isBot;
-    this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
-    this.yaw = 0; this.pitch = 0;
-    this.input = { mx: 0, mz: 0, jump: false, fire: false, use: false, repair: false, dyaw: 0, dpitch: 0 };
-    this.stats = { shots: 0, hits: 0, knockouts: 0, repairs: 0, downs: 0 };
-    this.alive = false; this.respawnT = 1;
-    this.manning = null; this.repairT = 0; this.repairTarget = -1; this.repairKind = null;
-    this.onGround = false; this.lastHitBy = null; this.lastHitT = -99; this.health = 100;
-    this.walkPhase = 0; this.downCause = null;
-    this.useLatch = false;
+  constructor(id, home, name, isBot) {
+    this.id = id; this.home = home; this.ship = home; this.name = name; this.isBot = isBot;
+    this.pos = V(); this.vel = V(); this.yaw = 0; this.pitch = 0;
+    this.input = { mx: 0, mz: 0, jump: false, fire: false, use: false, alt: false, place: false, slot: 0, dyaw: 0, dpitch: 0 };
+    this.latch = {};
+    this.stats = { shots: 0, hits: 0, knockouts: 0, planks: 0, kegs: 0, blocks: 0, downs: 0 };
+    this.alive = false; this.out = false; this.respawnT = 0.2 + id * 0.03;
+    this.manning = null; this.inPC = null; this.inNest = null; this.flying = false;
+    this.flyPos = V(); this.flyVel = V(); this.flyFrom = null; this.flyT = 0;
+    this.onGround = false; this.health = 100; this.lastHitBy = null; this.lastHitT = -99;
+    this.primary = 'musket'; this.slot = 'primary';
+    this.reload = { musket: 0, blunderbuss: 0, flintlock: 0 };
+    this.planks = 0; this.keg = null; this.defuseT = 0; this.walkPhase = 0;
+    this.cosmetics = { hat: id % 3 === 0 ? 'tricorn' : 'bandana' };
+  }
+  gun() { return this.slot === 'primary' ? this.primary : 'flintlock'; }
+  edge(name) {
+    const v = !!this.input[name];
+    const was = !!this.latch[name];
+    this.latch[name] = v;
+    return v && !was;
   }
 }
 
+// ---------------- the match ----------------
 export class Match {
   constructor(opts = {}) {
+    this.n = opts.ships || 2;
+    this.layout = C.LAYOUTS[this.n];
     this.difficulty = opts.difficulty || 'normal';
-    this.mode = opts.mode || 'broadside';
-    this.humanTeam = opts.humanTeam || 'blue';
-    this.ships = {
-      blue: new Ship('blue', -C.SHIP_GAP / 2, 0),
-      red: new Ship('red', C.SHIP_GAP / 2, Math.PI),
-    };
+    this.ships = [];
+    for (let s = 0; s < this.n; s++) this.ships.push(new Ship(this, s, this.n, this.layout));
     this.pirates = [];
-    this.balls = [];
-    this.events = [];
-    this.debris = [];
-    this.t = 0;
-    this.time = 0;
-    this.state = 'countdown';
-    this.countdown = 3.5;
-    this.winner = null;
-    this.overT = 0;
+    this.balls = []; this.debris = []; this.events = [];
+    this.t = 0; this.time = 0;
+    this.state = 'countdown'; this.countdown = opts.countdown ?? 3.5; this.overT = 0; this.winner = null;
+    const names = NAMES.slice().sort(() => Math.random() - 0.5);
     let id = 0;
-    for (const team of C.TEAMS) {
-      const names = PIRATE_NAMES[team].slice();
-      for (let n = 0; n < C.CREW; n++) {
-        const human = opts.spectate ? false : (team === this.humanTeam && n === 0);
-        const name = human ? (opts.playerName || 'You') : names[n + 1] || `Deckhand ${n}`;
-        const p = new Pirate(id++, team, this.ships[team], name, !human);
+    const humanShip = opts.spectate ? -1 : (opts.humanShip ?? 0);
+    for (const ship of this.ships) {
+      for (let c = 0; c < this.layout.crew; c++) {
+        const human = ship.id === humanShip && c === 0;
+        const p = new Pirate(id++, ship, human ? (opts.playerName || 'You') : names.pop(), !human);
         p.isLocal = human;
-        p.respawnT = 0.1 + n * 0.05;
+        if (human && opts.cosmetics) p.cosmetics = { ...opts.cosmetics };
+        if (!human) p.primary = Math.random() < 0.5 ? 'musket' : 'blunderbuss';
         this.pirates.push(p);
       }
     }
-    for (const s of Object.values(this.ships)) s.updateTransform(0);
+    for (const s of this.ships) s.updateHealth();
   }
 
-  enemyOf(team) { return team === 'blue' ? this.ships.red : this.ships.blue; }
   emit(e) { this.events.push(e); }
+  aliveShips() { return this.ships.filter(s => !s.out); }
 
-  // ---------- spawning ----------
-  spawnPoint(ship, pirate) {
-    const g = ship.grid;
-    const cands = [];
-    for (let i = 3; i < NX - 3; i++) for (let k = 2; k < NZ - 2; k++) {
-      const top = g.floorTop(i, k);
-      if (top > 0) cands.push([i, k, top]);
-    }
-    if (!cands.length) return false;
-    // prefer the quarterdeck and the middle of the ship, away from the enemy side
-    cands.sort((a, b) => score(a) - score(b));
-    function score([i, k]) { return Math.abs(k - NZ * 0.35) * 0.6 + Math.abs(i - 6) * 0.15 + Math.random() * 6; }
-    const [i, k, top] = cands[0];
-    pirate.pos.set((i + 0.5) * CELL - NX * CELL / 2, top + 0.01, (k + 0.5) * CELL - NZ * CELL / 2);
-    pirate.vel.set(0, 0, 0);
-    pirate.yaw = 0; pirate.pitch = 0;
-    return true;
-  }
-
-  // ---------- main update ----------
+  // ======================= main loop =======================
   update(dt) {
     this.events.length = 0;
     this.t += dt;
-    for (const s of Object.values(this.ships)) s.updateTransform(this.t);
-
+    for (const s of this.ships) s.updateTransform(this.t);
     if (this.state === 'countdown') {
       this.countdown -= dt;
       if (this.countdown <= 0) { this.state = 'play'; this.emit({ type: 'start' }); }
     } else if (this.state === 'play') {
       this.time += dt;
-      if (this.time >= C.MATCH_TIME) this.finish(this.ships.blue.water < this.ships.red.water ? 'blue' : 'red', 'time');
-    } else if (this.state === 'over') {
-      this.overT += dt;
-    }
+      if (this.time >= C.MATCH_TIME) {
+        const left = this.aliveShips().sort((a, b) => b.health - a.health);
+        this.finish(left[0] || null, 'time');
+      }
+    } else this.overT += dt;
 
     for (const p of this.pirates) this.updatePirate(p, dt);
-    for (const s of Object.values(this.ships)) this.updateShip(s, dt);
+    for (const s of this.ships) this.updateShip(s, dt);
     this.updateBalls(dt);
     this.updateDebris(dt);
+    if (this.state === 'play') this.checkWin();
   }
 
   finish(winner, why) {
     if (this.state === 'over') return;
-    this.state = 'over';
-    this.winner = winner;
-    this.why = why;
-    this.emit({ type: 'over', winner, why });
+    this.state = 'over'; this.winner = winner; this.why = why;
+    this.emit({ type: 'over', winner: winner ? winner.id : null, why });
   }
 
-  // ---------- ships: leaks, water, sinking ----------
+  checkWin() {
+    for (const s of this.ships) {
+      if (s.out) continue;
+      const crew = this.pirates.filter(p => p.home === s);
+      if (crew.every(p => p.out)) this.knockOutShip(s, 'crew');
+    }
+    const left = this.aliveShips();
+    if (left.length <= 1) this.finish(left[0] || null, left.length ? 'last' : 'none');
+  }
+
+  knockOutShip(s, why) {
+    if (s.out) return;
+    s.out = true; s.outT = 0; s.why = why;
+    for (const p of this.pirates) {
+      if (p.home !== s) continue;
+      if (p.alive) this.downPirate(p, 'ship');
+      p.out = true;
+    }
+    this.emit({ type: 'shipOut', ship: s.id, why });
+  }
+
+  // ======================= ships =======================
   updateShip(s, dt) {
-    s.leakTimer -= dt;
-    if (s.leakTimer <= 0) {
-      s.leakTimer = 0.25;
-      const wl = s.waterlineLocal() + 0.45;
-      const g = s.grid;
-      s.leakCells.length = 0;
-      for (const n of g.cells) {
-        const t = g.type[n];
-        if ((t === HULL || t === TRIM) && g.hp[n] === 0) {
-          const j = Math.floor(n / (NX * NZ));
-          if (j < DECK_J && (j + 0.5) * CELL < wl) s.leakCells.push(n);
-        }
-      }
-      s.leaks = s.leakCells.length;
+    s.healthT -= dt;
+    if (s.healthT <= 0) {
+      s.healthT = 0.25;
+      s.updateHealth();
+      if (!s.out && this.state === 'play' && s.health <= C.OUT_AT) this.knockOutShip(s, 'wrecked');
     }
-    if (!s.sinking) {
-      if (s.leaks > 0) s.water += s.leaks * C.LEAK_RATE * dt;
-      else s.water = Math.max(0, s.water - C.PUMP_RATE * dt);
-      if (s.water >= C.SINK_AT && this.state !== 'countdown') {
-        s.sinking = true;
-        s.water = 1;
-        this.emit({ type: 'sinking', team: s.team });
-        if (this.state === 'play') this.finish(s.team === 'blue' ? 'red' : 'blue', 'sunk');
-      }
-      const target = Math.min(1, s.water) * C.SINK_LOWER;
-      s.sink += (target - s.sink) * Math.min(1, dt * 0.8);
-      s.list += ((s.water * 0.06) - s.list) * Math.min(1, dt * 0.5);
-    } else {
-      s.sinkT += dt;
-      s.sink += dt * (0.35 + s.sinkT * 0.35);
-      s.list += dt * 0.05;
+    if (s.out) {
+      s.outT += dt;
+      s.sink += dt * (0.25 + s.outT * 0.3);
+      s.list = Math.min(0.35, s.list + dt * 0.04);
     }
-    for (const m of s.masts) if (m.fallen) m.fallT += dt;
     for (const c of s.cannons) {
       if (c.reload > 0) c.reload = Math.max(0, c.reload - dt);
       c.recoil = Math.max(0, c.recoil - dt * 3);
-      if (!c.broken) {
-        const [a, b] = c.baseCells();
-        if (s.grid.hp[a] === 0 && s.grid.hp[b] === 0) this.breakCannon(c);
+    }
+    if (s.pcannon.cooldown > 0) s.pcannon.cooldown = Math.max(0, s.pcannon.cooldown - dt);
+    // gear falls off when the floor under it is gone
+    for (const g of s.gear) {
+      if (g.broken || !g.floor.length) continue;
+      if (g.floor.every(n => s.grid.hp[n] === 0)) this.breakGear(g, null);
+    }
+    for (const m of s.masts) if (m.broken) m.fallT += dt;
+    this.updateKeg(s.keg, dt);
+  }
+
+  breakGear(g, by) {
+    if (g.broken) return;
+    g.broken = true; g.hp = 0;
+    const s = g.ship;
+    if (g.kind === 'cannon' && g.manner) { g.manner.manning = null; g.manner = null; }
+    if (g.kind === 'pcannon' && g.occupant) { g.occupant.inPC = null; g.occupant = null; }
+    if (g.kind === 'mast') {
+      for (const p of this.pirates) if (p.inNest === g) { p.inNest = null; p.vel.set(0, 0, 0); p.onGround = false; }
+    }
+    if (by && by.home !== s) by.stats.blocks += 6;
+    this.emit({ type: 'gearBroken', ship: s.id, kind: g.kind, pos: s.toWorld(tA.copy(g.pos).add(tB.set(0, 0.5, 0))) });
+  }
+
+  // ======================= pirates =======================
+  spawn(p) {
+    const plats = p.home.intactPlatforms();
+    if (!plats.length) return false;
+    const pl = plats[(Math.random() * plats.length) | 0];
+    p.ship = p.home;
+    p.pos.copy(pl.pos).add(tA.set((Math.random() - 0.5) * 0.3, 0.16, (Math.random() - 0.5) * 0.3));
+    // if something's in the way, shuffle to a clear spot that still has floor under it
+    if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z)) {
+      const base = p.pos.clone();
+      for (let n = 0; n < 30; n++) {
+        p.pos.copy(base).add(tA.set((Math.random() - 0.5) * 1.2, 0, (Math.random() - 0.5) * 1.2));
+        if (!this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z) && p.ship.grid.solidAt(p.pos.x, p.pos.y - 0.3, p.pos.z)) break;
+        p.pos.copy(base);
       }
     }
+    p.vel.set(0, 0, 0); p.yaw = 0; p.pitch = 0;
+    p.alive = true; p.health = 100; p.flying = false; p.manning = p.inPC = p.inNest = null;
+    p.planks = 0; p.keg = null; p.lastHitBy = null;
+    for (const k in p.reload) p.reload[k] = 0;
+    this.emit({ type: 'spawn', id: p.id });
+    return true;
   }
 
-  breakCannon(c) {
-    if (c.broken) return;
-    c.broken = true; c.hp = 0; c.rebuild = 0;
-    if (c.manner) { c.manner.manning = null; c.manner = null; }
-    this.emit({ type: 'cannonBroken', ship: c.ship.team, n: c.n, pos: c.ship.toWorld(c.pivot) });
-  }
-
-  // ---------- pirates ----------
   updatePirate(p, dt) {
-    const ship = p.ship;
+    for (const k in p.reload) if (p.reload[k] > 0) p.reload[k] = Math.max(0, p.reload[k] - dt);
     if (!p.alive) {
-      if (ship.sinking || this.state === 'over') return;
+      if (p.out || this.state === 'over') return;
       p.respawnT -= dt;
-      if (p.respawnT <= 0 && this.spawnPoint(ship, p)) {
-        p.alive = true; p.health = 100; p.manning = null; p.lastHitBy = null;
-        this.emit({ type: 'spawn', id: p.id });
+      if (p.respawnT <= 0) {
+        if (!this.spawn(p)) { p.out = true; this.emit({ type: 'out', id: p.id }); }
       }
       return;
     }
     const inp = p.input;
-    const frozen = this.state === 'countdown';
+    const frozen = this.state !== 'play';
 
-    // looking / aiming
+    // ---- looking / aiming ----
     if (p.manning) {
       const c = p.manning;
       c.yaw = THREE.MathUtils.clamp(c.yaw + inp.dyaw, -C.YAW_LIMIT, C.YAW_LIMIT);
       c.pitch = THREE.MathUtils.clamp(c.pitch + inp.dpitch, C.PITCH_MIN, C.PITCH_MAX);
+      p.yaw = c.yaw; p.pitch = c.pitch;
+    } else if (p.inPC) {
+      const c = p.inPC;
+      c.yaw = THREE.MathUtils.clamp(c.yaw + inp.dyaw, -C.PC_YAW_LIMIT, C.PC_YAW_LIMIT);
+      c.pitch = THREE.MathUtils.clamp(c.pitch + inp.dpitch, C.PC_PITCH_MIN, C.PC_PITCH_MAX);
       p.yaw = c.yaw; p.pitch = c.pitch;
     } else {
       p.yaw += inp.dyaw;
@@ -285,379 +331,655 @@ export class Match {
     }
     inp.dyaw = 0; inp.dpitch = 0;
 
-    // use: get on / off a cannon
-    if (inp.use && !p.useLatch) {
-      p.useLatch = true;
-      if (p.manning) this.leaveCannon(p);
-      else {
-        const c = this.nearestCannon(p, 2.0);
-        if (c && !c.broken && !c.manner) this.manCannon(p, c);
-      }
-    }
-    if (!inp.use) p.useLatch = false;
+    if (p.flying) { this.updateFlight(p, dt); return; }
 
+    // ---- buttons ----
+    if (inp.slot === 1) p.slot = 'primary';
+    if (inp.slot === 2) p.slot = 'secondary';
+    inp.slot = 0;
+    if (p.edge('use')) this.use(p);
+    const altEdge = p.edge('alt');
+    if (p.keg && altEdge && !frozen) this.lightKeg(p);
+    else if (inp.alt && !p.keg) this.tryDefuse(p, dt);
+    else p.defuseT = 0;
+    if (p.edge('place') && !frozen) this.placePlank(p);
+    if (inp.fire && !frozen) {
+      if (p.manning) this.fireCannon(p, p.manning);
+      else if (p.inPC) { if (p.edge('fire')) this.launch(p, p.inPC); }
+      else if (!p.keg) this.fireGun(p);
+    }
+    if (!inp.fire) p.latch.fire = false;
+
+    // ---- moving ----
     if (p.manning) {
       const c = p.manning;
-      if (c.broken) { this.leaveCannon(p); }
+      if (c.broken) this.leave(p);
       else {
-        // stand behind the cannon
-        const back = tmpV.set(-Math.sin(c.yaw) * 1.05, 0, -Math.cos(c.yaw) * 1.05);
-        const want = tmpV2.set(c.pivot.x + back.x, (DECK_J + 1) * CELL, c.pivot.z + back.z);
-        p.pos.lerp(want, Math.min(1, dt * 10));
-        p.vel.set(0, 0, 0);
-        p.onGround = true;
-        if (inp.fire && !frozen && this.state !== 'over') this.fire(p, c);
+        const want = tA.set(c.pivot.x - Math.sin(c.yaw) * 1.05, c.pos.y + 0.001, c.pivot.z - Math.cos(c.yaw) * 1.05);
+        p.pos.lerp(want, Math.min(1, dt * 10)); p.vel.set(0, 0, 0); p.onGround = true;
       }
-    }
+    } else if (p.inPC) {
+      const c = p.inPC;
+      if (c.broken) this.leave(p);
+      else { p.pos.set(c.pos.x, c.pos.y + 0.4, c.pos.z); p.vel.set(0, 0, 0); }
+    } else if (p.inNest) {
+      const m = p.inNest;
+      p.pos.set(m.pos.x + 0.35, m.nestY, 0.2); p.vel.set(0, 0, 0); p.onGround = true;
+    } else this.movePirate(p, dt, frozen);
 
-    // repairing (hold)
-    if (inp.repair && !p.manning && !frozen) this.doRepair(p, dt);
-    else { p.repairT = 0; p.repairTarget = -1; }
-
-    if (!p.manning) this.movePirate(p, dt, frozen);
-
-    // into the sea?
-    const wp = ship.toWorld(p.pos, tmpV3);
-    const sea = waveHeight(wp.x, wp.z, this.t);
-    if (wp.y < sea - 0.25) this.downPirate(p, 'sea');
+    // ---- into the sea? ----
+    const wp = p.ship.toWorld(p.pos, tC);
+    // inside the hull (standing in the hold) the walls keep the sea out
+    const inHull = p.ship.near(p.pos, -0.3) && p.pos.y > 0.3;
+    if (!inHull && wp.y < waveHeight(wp.x, wp.z, this.t) - 0.15) this.downPirate(p, 'sea');
     else if (p.health <= 0) this.downPirate(p, 'blast');
   }
 
+  // ---------- interacting ----------
+  // what pressing E would do right now (also used to show the prompt)
+  useTarget(p) {
+    if (p.manning || p.inPC) return { kind: 'leave' };
+    if (p.inNest) return { kind: 'down' };
+    const s = p.ship;
+    if (p.keg) {
+      const pc = s.pcannon;
+      if (!pc.broken && !pc.occupant && pc.cooldown <= 0 && Math.hypot(pc.pos.x - p.pos.x, pc.pos.z - p.pos.z) < C.REACH + 0.5 && Math.abs(pc.pos.y - p.pos.y) < 1.3) return { kind: 'pcannonKeg', thing: pc };
+      return { kind: 'dropKeg' };
+    }
+    let best = null, bd = C.REACH;
+    const consider = (thing, kind, d) => { if (d < bd) { bd = d; best = { thing, kind }; } };
+    const hd = o => Math.hypot(o.x - p.pos.x, o.z - p.pos.z);
+    const level = o => Math.abs(o.y - p.pos.y) < 1.3;
+    for (const g of s.gear) {
+      if (g.broken || !level(g.pos)) continue;
+      if (g.kind === 'cannon' && !g.manner) consider(g, 'cannon', hd(g.pos));
+      if (g.kind === 'pcannon' && !g.occupant) consider(g, 'pcannon', hd(g.pos) - 0.5);
+      if (g.kind === 'barrel') consider(g, 'barrel', hd(g.pos));
+      if (g.kind === 'rack') consider(g, 'rack', hd(g.pos));
+      if (g.kind === 'mast' && g.nestY && Math.abs(p.pos.y - (DECK_J + 1) * CELL) < 0.6) consider(g, 'mast', hd(g.pos) + 0.2);
+    }
+    for (const sh of this.ships) {
+      const k = sh.keg;
+      if (k.ship === s && (k.state === 'stored' || k.state === 'placed') && Math.abs(k.pos.y - p.pos.y) < 1.3) consider(k, 'keg', hd(k.pos) - 0.3);
+    }
+    return best;
+  }
+
+  use(p) {
+    const tgt = this.useTarget(p);
+    if (!tgt) return;
+    const t = tgt.thing, s = p.ship;
+    switch (tgt.kind) {
+      case 'leave': this.leave(p); break;
+      case 'down': this.climbDown(p); break;
+      case 'dropKeg': this.dropKeg(p); break;
+      case 'pcannonKeg': t.occupant = p; p.inPC = t; t.yaw = 0; t.pitch = 0.6; this.emit({ type: 'enterPC', id: p.id }); break;
+      case 'cannon': t.manner = p; p.manning = t; this.emit({ type: 'man', id: p.id }); break;
+      case 'pcannon':
+        if (t.cooldown > 0) { this.emit({ type: 'denied', id: p.id, why: 'cooldown' }); break; }
+        t.occupant = p; p.inPC = t; t.yaw = 0; t.pitch = 0.6; this.emit({ type: 'enterPC', id: p.id }); break;
+      case 'barrel':
+        if (p.planks >= C.PLANK_CARRY) break;
+        p.planks = Math.min(C.PLANK_CARRY, p.planks + C.PLANK_GRAB); this.emit({ type: 'grab', id: p.id, pos: s.toWorld(t.pos) }); break;
+      case 'rack':
+        p.primary = p.primary === 'musket' ? 'blunderbuss' : 'musket'; p.slot = 'primary';
+        this.emit({ type: 'rack', id: p.id, gun: p.primary }); break;
+      case 'mast': p.inNest = t; this.emit({ type: 'climb', id: p.id }); break;
+      case 'keg': t.state = 'carried'; t.carrier = p; p.keg = t; this.emit({ type: 'kegPickup', id: p.id, ship: t.home.id }); break;
+    }
+  }
+
+  leave(p) {
+    if (p.manning) {
+      const c = p.manning; c.manner = null; p.manning = null;
+      p.pos.set(c.pivot.x - Math.sin(c.yaw) * 1.3, c.pos.y + 0.01, c.pivot.z - Math.cos(c.yaw) * 1.3);
+    }
+    if (p.inPC) {
+      const c = p.inPC; c.occupant = null; p.inPC = null;
+      p.pos.set(c.pos.x - 1.2, c.pos.y + 0.01, c.pos.z - 0.6);
+    }
+    if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z)) p.pos.y += CELL;
+  }
+
+  climbDown(p) {
+    const m = p.inNest; p.inNest = null;
+    p.pos.set(m.pos.x - 0.7, (DECK_J + 1) * CELL + 0.01, 0.6);
+    p.vel.set(0, 0, 0);
+  }
+
+  // ---------- planks ----------
+  plankGhost(p) {
+    if (!p.alive || p.planks <= 0 || p.manning || p.inPC || p.flying) return null;
+    const s = p.ship, g = s.grid;
+    const eye = tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
+    const look = V().set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
+    const right = V().set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
+    let hit = null, normal = null;
+    let prev = g.toCell(eye.x, eye.y, eye.z);
+    const pt = V();
+    for (let d = 0.3; d <= C.PLANK_REACH; d += 0.05) {
+      pt.copy(eye).addScaledVector(look, d);
+      const c = g.toCell(pt.x, pt.y, pt.z);
+      if (g.solid(c[0], c[1], c[2])) {
+        normal = V().set(prev[0] - c[0], prev[1] - c[1], prev[2] - c[2]);
+        if (normal.lengthSq() !== 1) normal.set(0, 1, 0).multiplyScalar(look.y < 0 ? 1 : -1);
+        hit = pt.clone().addScaledVector(look, -0.05);
+        break;
+      }
+      const pk = this.plankAt(s, pt, 0.02);
+      if (pk) { normal = V().set(0, 1, 0).applyQuaternion(pk.q); if (normal.dot(look) > 0) normal.negate(); hit = pt.clone().addScaledVector(look, -0.05); break; }
+      prev = c;
+    }
+    const X = V(), Y = V(), Z = V();
+    let c;
+    if (hit && Math.abs(normal.y) > 0.7) {
+      Y.set(0, Math.sign(normal.y), 0); X.copy(right); c = hit.clone().addScaledVector(Y, C.PLANK.thick / 2);
+    } else if (hit) {
+      Y.copy(normal).setY(0).normalize(); X.crossVectors(UP, Y).normalize(); c = hit.clone().addScaledVector(Y, C.PLANK.thick / 2);
+    } else {
+      Y.set(0, 1, 0); X.copy(right); c = eye.clone().addScaledVector(look, 2.6);
+    }
+    Z.crossVectors(X, Y);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+    // no planks inside a pirate
+    for (const o of this.pirates) {
+      if (!o.alive || o.ship !== s) continue;
+      if (Math.hypot(o.pos.x - c.x, o.pos.z - c.z) < 0.55 && c.y > o.pos.y - 0.1 && c.y < o.pos.y + C.PIRATE_H + 0.05) return { ship: s, c, q, blocked: true };
+    }
+    return { ship: s, c, q, blocked: s.planks.length >= C.MAX_PLANKS };
+  }
+
+  placePlank(p, ghost = null) {
+    const gh = ghost || this.plankGhost(p);
+    if (!gh || gh.blocked) return false;
+    gh.ship.planks.push({ c: gh.c.clone(), q: gh.q.clone(), by: p.id });
+    gh.ship.plankVersion++;
+    p.planks--;
+    if (gh.ship === p.home) p.stats.planks++;
+    this.emit({ type: 'plank', id: p.id, pos: gh.ship.toWorld(gh.c) });
+    return true;
+  }
+
+  // distance from a point to a plank's box (local space of the ship)
+  plankAt(s, pt, r) {
+    for (const pk of s.planks) {
+      if (pk.c.distanceToSquared(pt) > 1.5) continue;
+      const l = tD.copy(pt).sub(pk.c).applyQuaternion(tQ.copy(pk.q).invert());
+      const dx = Math.max(Math.abs(l.x) - C.PLANK.len / 2, 0), dy = Math.max(Math.abs(l.y) - C.PLANK.thick / 2, 0), dz = Math.max(Math.abs(l.z) - C.PLANK.wide / 2, 0);
+      if (dx * dx + dy * dy + dz * dz < r * r) return pk;
+    }
+    return null;
+  }
+
+  // ---------- movement ----------
   movePirate(p, dt, frozen) {
     const inp = p.input;
-    const g = p.ship.grid;
-    // input is relative to where the pirate looks
     let mx = frozen ? 0 : inp.mx, mz = frozen ? 0 : inp.mz;
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
     const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
-    // forward is +z at yaw 0 (towards the enemy), right is -x
-    const wx = sy * mz - cy * mx;
-    const wz = cy * mz + sy * mx;
+    const wx = sy * mz - cy * mx, wz = cy * mz + sy * mx;
+    const speed = C.WALK * (p.keg ? 0.75 : 1);
     const accel = p.onGround ? 14 : 3;
-    const tx = wx * C.WALK, tz = wz * C.WALK;
-    p.vel.x += (tx - p.vel.x) * Math.min(1, accel * dt);
-    p.vel.z += (tz - p.vel.z) * Math.min(1, accel * dt);
+    p.vel.x += (wx * speed - p.vel.x) * Math.min(1, accel * dt);
+    p.vel.z += (wz * speed - p.vel.z) * Math.min(1, accel * dt);
     if (inp.jump && p.onGround && !frozen) { p.vel.y = C.JUMP; p.onGround = false; }
-    p.vel.y -= C.GRAVITY * dt;
-    if (p.vel.y < -30) p.vel.y = -30;
+    p.vel.y = Math.max(-30, p.vel.y - C.GRAVITY * dt);
     if (p.onGround && Math.hypot(p.vel.x, p.vel.z) > 0.5) p.walkPhase += dt * 9;
-
-    const steps = Math.ceil(Math.max(Math.abs(p.vel.x), Math.abs(p.vel.y), Math.abs(p.vel.z)) * dt / 0.2) || 1;
+    const steps = Math.ceil(Math.max(Math.abs(p.vel.x), Math.abs(p.vel.y), Math.abs(p.vel.z)) * dt / 0.15) || 1;
     const sdt = dt / steps;
     for (let s = 0; s < steps; s++) {
-      this.moveAxis(p, g, 'x', p.vel.x * sdt);
-      this.moveAxis(p, g, 'z', p.vel.z * sdt);
+      this.moveAxis(p, 'x', p.vel.x * sdt);
+      this.moveAxis(p, 'z', p.vel.z * sdt);
       p.onGround = false;
-      this.moveAxis(p, g, 'y', p.vel.y * sdt);
+      this.moveAxis(p, 'y', p.vel.y * sdt);
     }
   }
 
-  collides(g, ship, x, y, z) {
-    const r = C.PIRATE_R;
-    const [i0, j0, k0] = toCell(x - r, y + 0.02, z - r);
-    const [i1, j1, k1] = toCell(x + r, y + C.PIRATE_H, z + r);
-    for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-      if (g.solid(i, j, k)) return true;
+  collides(s, x, y, z) {
+    const g = s.grid, r = C.PIRATE_R;
+    const [i0, j0, k0] = g.toCell(x - r, y + 0.02, z - r);
+    const [i1, j1, k1] = g.toCell(x + r, y + C.PIRATE_H, z + r);
+    for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) if (g.solid(i, j, k)) return true;
+    for (const o of s.gear) {
+      if (o.broken || o.r === 0) continue;
+      if (o.kind === 'mast') { if (Math.hypot(x - o.pos.x, z - o.pos.z) < o.r + r && y < 14) return true; continue; }
+      if (y > o.pos.y + o.h || y + C.PIRATE_H < o.pos.y) continue;
+      if (Math.hypot(x - o.pos.x, z - o.pos.z) < o.r + r * 0.8) return true;
     }
-    // masts
-    for (const m of ship.masts) {
-      if (m.fallen) continue;
-      if (y > 12) continue;
-      if (Math.hypot(x - m.x, z) < 0.32 + r) return true;
+    for (const sh of this.ships) {
+      const k = sh.keg;
+      if (k.ship !== s || k.state === 'carried' || k.state === 'gone') continue;
+      if (y < k.pos.y + 0.75 && y + C.PIRATE_H > k.pos.y && Math.hypot(x - k.pos.x, z - k.pos.z) < 0.3 + r * 0.8) return true;
     }
-    // cannons
-    for (const c of ship.cannons) {
-      if (c.broken) continue;
-      if (Math.abs(x - c.pivot.x) < 0.45 + r && Math.abs(z - c.pivot.z) < 0.55 + r && y < c.pivot.y + 0.3) return true;
+    if (s.planks.length) {
+      for (const h of [0.3, 0.85, 1.4]) { tB.set(x, y + h, z); if (this.plankAt(s, tB, 0.29)) return true; }
     }
     return false;
   }
 
-  moveAxis(p, g, axis, d) {
+  moveAxis(p, axis, d) {
     if (d === 0) return;
-    const pos = p.pos;
-    const old = pos[axis];
+    const s = p.ship, pos = p.pos, old = pos[axis];
     pos[axis] += d;
-    if (!this.collides(g, p.ship, pos.x, pos.y, pos.z)) return;
+    if (!this.collides(s, pos.x, pos.y, pos.z)) return;
     if (axis !== 'y') {
-      // try stepping up one block
       const oy = pos.y;
       if (p.onGround || p.vel.y <= 0.5) {
-        pos.y = (Math.floor(oy / CELL + 0.001) + 1) * CELL + 0.001;
-        if (pos.y - oy <= CELL + 0.01 && !this.collides(g, p.ship, pos.x, pos.y, pos.z)) { p.onGround = true; return; }
+        for (const up of [0.13, 0.26, 0.39, CELL + 0.01]) {
+          pos.y = oy + up;
+          if (!this.collides(s, pos.x, pos.y, pos.z)) { p.onGround = true; return; }
+        }
         pos.y = oy;
       }
-      pos[axis] = old;
-      p.vel[axis] = 0;
+      pos[axis] = old; p.vel[axis] = 0;
     } else {
       pos.y = old;
       if (d < 0) {
-        // land exactly on the block top
-        const top = Math.floor((old + d) / CELL + 1) * CELL;
-        if (top <= old + 0.001 && !this.collides(g, p.ship, pos.x, top + 0.001, pos.z)) pos.y = top + 0.001;
+        // settle down onto whatever is below
+        let lo = 0, hi = -d;
+        for (let it = 0; it < 6; it++) { const m = (lo + hi) / 2; if (this.collides(s, pos.x, old - m, pos.z)) hi = m; else lo = m; }
+        pos.y = old - lo;
         p.onGround = true;
       }
       p.vel.y = 0;
     }
   }
 
-  nearestCannon(p, range) {
-    let best = null, bd = range;
-    for (const c of p.ship.cannons) {
-      const d = Math.hypot(c.pivot.x - p.pos.x, c.pivot.z - p.pos.z);
-      if (d < bd && Math.abs(c.pivot.y - (p.pos.y + 0.8)) < 1.6) { bd = d; best = c; }
-    }
-    return best;
-  }
-  manCannon(p, c) {
-    c.manner = p; p.manning = c;
-    p.repairT = 0;
-    this.emit({ type: 'man', id: p.id });
-  }
-  leaveCannon(p) {
-    const c = p.manning;
-    if (c) {
-      c.manner = null;
-      // step back from the cannon
-      p.pos.set(c.pivot.x - Math.sin(c.yaw) * 1.25, (DECK_J + 1) * CELL + 0.01, c.pivot.z - Math.cos(c.yaw) * 1.25);
-      if (this.collides(p.ship.grid, p.ship, p.pos.x, p.pos.y, p.pos.z)) p.pos.y += CELL;
-    }
-    p.manning = null;
-  }
-
-  fire(p, c) {
-    if (c.reload > 0 || c.broken) return;
-    c.reload = C.RELOAD;
-    c.recoil = 1;
-    const ship = c.ship;
-    const m = ship.toWorld(c.muzzleLocal(tmpV), new THREE.Vector3());
-    const d = ship.dirToWorld(c.dirLocal(tmpV2), new THREE.Vector3());
-    this.balls.push({ pos: m.clone(), vel: d.clone().multiplyScalar(C.CANNON_SPEED), team: p.team, owner: p, life: 4, under: -1 });
-    p.stats.shots++;
-    this.emit({ type: 'fire', pos: m, dir: d, team: p.team, id: p.id });
-  }
-
-  // ---------- repairs ----------
-  findRepair(p) {
-    // broken cannon first if close
-    const ship = p.ship, g = ship.grid;
-    for (const c of ship.cannons) {
-      if (!c.broken) continue;
-      const [a, b] = c.baseCells();
-      if (g.hp[a] === 0 && g.hp[b] === 0) continue;  // needs its floor back first
-      if (Math.hypot(c.pivot.x - p.pos.x, c.pivot.z - p.pos.z) < 2.2) return { kind: 'cannon', c };
-    }
-    const eye = tmpV.set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
-    const look = tmpV2.set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
-    let best = -1, bs = Infinity;
-    const [ci, cj, ck] = toCell(eye.x, eye.y, eye.z);
-    const R = Math.ceil(C.REPAIR_REACH / CELL);
-    const c3 = new THREE.Vector3();
-    for (let j = Math.max(0, cj - R); j <= Math.min(NY - 1, cj + R); j++)
-      for (let k = Math.max(0, ck - R); k <= Math.min(NZ - 1, ck + R); k++)
-        for (let i = Math.max(0, ci - R); i <= Math.min(NX - 1, ci + R); i++) {
-          const n = idx(i, j, k);
-          if (!g.type[n] || !g.repairable(n)) continue;
-          cellCenter(i, j, k, c3);
-          // don't rebuild a block inside a pirate
-          let blocked = false;
-          for (const q of this.pirates) {
-            if (q.alive && q.ship === ship && Math.abs(c3.x - q.pos.x) < 0.55 && Math.abs(c3.z - q.pos.z) < 0.55 && c3.y > q.pos.y - 0.2 && c3.y < q.pos.y + C.PIRATE_H) blocked = true;
-          }
-          if (blocked) continue;
-          const d = c3.distanceTo(eye);
-          if (d > C.REPAIR_REACH) continue;
-          const dir = c3.clone().sub(eye).normalize();
-          const facing = p.isBot ? 0 : (1 - dir.dot(look)) * 3;
-          const leak = (g.type[n] === HULL || g.type[n] === TRIM) && j < DECK_J ? -1.5 : 0;
-          const s = d + facing + leak;
-          if (s < bs) { bs = s; best = n; }
-        }
-    if (best >= 0) return { kind: 'block', n: best };
-    return null;
-  }
-
-  doRepair(p, dt) {
-    const job = this.findRepair(p);
-    if (!job) { p.repairT = 0; p.repairTarget = -1; p.repairKind = null; return; }
-    const key = job.kind === 'cannon' ? 1000000 + job.c.n : job.n;
-    if (key !== p.repairTarget) { p.repairTarget = key; p.repairT = 0; }
-    p.repairKind = job;
-    p.repairT += dt;
-    const need = job.kind === 'cannon' ? C.CANNON_REBUILD : C.REPAIR_TIME;
-    if (Math.floor((p.repairT) / 0.3) !== Math.floor((p.repairT - dt) / 0.3)) {
-      const at = job.kind === 'cannon' ? job.c.pivot : cellCenter(job.n % NX, Math.floor(job.n / (NX * NZ)), Math.floor(job.n / NX) % NZ, new THREE.Vector3());
-      this.emit({ type: 'hammer', pos: p.ship.toWorld(at), id: p.id });
-    }
-    if (p.repairT >= need) {
-      p.repairT = 0; p.repairTarget = -1;
-      if (job.kind === 'cannon') {
-        job.c.broken = false; job.c.hp = C.CANNON_HP; job.c.reload = 1;
-        this.emit({ type: 'cannonFixed', ship: p.team, n: job.c.n });
-      } else {
-        p.ship.grid.restore(job.n);
-        const at = cellCenter(job.n % NX, Math.floor(job.n / (NX * NZ)), Math.floor(job.n / NX) % NZ, new THREE.Vector3());
-        this.emit({ type: 'repaired', pos: p.ship.toWorld(at), id: p.id });
-      }
-      p.stats.repairs++;
-    }
-  }
-
   // ---------- going down ----------
-  downPirate(p, cause) {
+  downPirate(p, cause, by = null) {
     if (!p.alive) return;
     p.alive = false;
     if (p.manning) { p.manning.manner = null; p.manning = null; }
-    p.respawnT = C.RESPAWN;
-    p.stats.downs++;
-    p.downCause = cause;
-    let by = null;
-    if (p.lastHitBy && this.t - p.lastHitT < 7 && p.lastHitBy.team !== p.team) {
-      by = p.lastHitBy; by.stats.knockouts++;
+    if (p.inPC) { p.inPC.occupant = null; p.inPC = null; }
+    p.inNest = null; p.flying = false;
+    const wp = p.ship.toWorld(tA.copy(p.pos).add(tB.set(0, 0.9, 0)), V());
+    if (p.keg) {
+      const k = p.keg; p.keg = null; k.carrier = null;
+      if (cause === 'sea') { k.state = 'gone'; this.emit({ type: 'kegLost', ship: k.home.id, pos: wp }); }
+      else { k.state = k.fuse > 0 ? 'lit' : 'placed'; k.ship = p.ship; k.pos.copy(p.pos); k.vel.set(0, 0, 0); }
     }
-    const wp = p.ship.toWorld(tmpV.copy(p.pos).add(tmpV2.set(0, 0.9, 0)), new THREE.Vector3());
-    this.emit({ type: 'down', id: p.id, team: p.team, cause, by: by ? by.id : null, pos: wp });
+    p.planks = 0;
+    p.stats.downs++;
+    const killer = by || (p.lastHitBy && this.t - p.lastHitT < 7 ? p.lastHitBy : null);
+    const credit = killer && killer.home !== p.home ? killer : null;
+    if (credit) credit.stats.knockouts++;
+    if (p.home.intactPlatforms().length && !p.home.out) p.respawnT = C.RESPAWN;
+    else p.out = true;
+    this.emit({ type: 'down', id: p.id, ship: p.home.id, cause, by: credit ? credit.id : null, pos: wp, out: p.out });
   }
 
-  // ---------- cannonballs ----------
+  // ======================= guns =======================
+  look(p, out = V()) {
+    return out.set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
+  }
+  eyeWorld(p, out = V()) { return p.ship.toWorld(tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z), out); }
+
+  fireGun(p) {
+    const gunId = p.gun(), gun = C.GUNS[gunId];
+    if (p.reload[gunId] > 0) return;
+    p.reload[gunId] = gun.reload;
+    p.stats.shots++;
+    const eye = this.eyeWorld(p);
+    const dirW = p.ship.dirToWorld(this.look(p));
+    let anyHit = null;
+    for (let n = 0; n < gun.pellets; n++) {
+      const d = dirW.clone();
+      if (gun.spread) {
+        const u = V().crossVectors(d, UP).normalize(), w = V().crossVectors(u, d);
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * gun.spread;
+        d.addScaledVector(u, Math.cos(a) * r).addScaledVector(w, Math.sin(a) * r).normalize();
+      }
+      const hit = this.raycast(eye, d, gun.range, p);
+      if (hit.pirate) {
+        const q = hit.pirate;
+        if (q.home !== p.home) {
+          q.health -= gun.damage;
+          q.lastHitBy = p; q.lastHitT = this.t;
+          p.stats.hits++;
+          this.emit({ type: 'hit', id: q.id, by: p.id, pos: hit.point.clone() });
+          if (q.health <= 0) this.downPirate(q, 'shot', p);
+        }
+      }
+      if (!anyHit || hit.pirate) anyHit = hit;
+    }
+    this.emit({ type: 'gunshot', id: p.id, gun: gunId, from: eye.clone(), to: anyHit.point.clone(), dir: dirW });
+  }
+
+  // first thing a ray hits: a pirate or a ship block
+  raycast(o, d, range, skip) {
+    let best = range, pirate = null;
+    for (const q of this.pirates) {
+      if (!q.alive || q === skip || (skip && q.home === skip.home)) continue;
+      const feet = q.flying ? q.flyPos : q.ship.toWorld(tA.copy(q.pos), tB);
+      // closest approach between the ray and the pirate's vertical middle line
+      const c = tC.copy(feet); c.y += 0.9;
+      const t = tD.copy(c).sub(o).dot(d);
+      if (t < 0 || t > best) continue;
+      const pt = V().copy(o).addScaledVector(d, t);
+      const dx = pt.x - c.x, dz = pt.z - c.z, dy = pt.y - c.y;
+      if (dx * dx + dz * dz < 0.36 * 0.36 && Math.abs(dy) < 0.95) { best = t; pirate = q; }
+    }
+    // ship blocks
+    for (const s of this.ships) {
+      const lo = s.toLocal(o, V()), ld = s.dirToLocal(d, V());
+      // skip ships the ray can't reach
+      const toC = Math.hypot(s.cx - o.x, s.cz - o.z);
+      if (toC - s.len / 2 - 2 > best) continue;
+      for (let t = 0; t < best; t += 0.2) {
+        tA.copy(lo).addScaledVector(ld, t);
+        if (s.grid.solidAt(tA.x, tA.y, tA.z)) { if (t < best) { best = t; pirate = null; } break; }
+      }
+    }
+    return { point: V().copy(o).addScaledVector(d, best), pirate };
+  }
+
+  // ======================= cannons =======================
+  fireCannon(p, c) {
+    if (c.reload > 0 || c.broken) return;
+    c.reload = C.RELOAD; c.recoil = 1;
+    const s = c.ship;
+    const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
+    const m = s.toWorld(V().copy(dl).multiplyScalar(1.35).add(c.pivot));
+    const d = s.dirToWorld(dl);
+    this.balls.push({ pos: m.clone(), vel: d.clone().multiplyScalar(C.CANNON_SPEED), owner: p, life: 5, under: -1, from: s });
+    p.stats.shots++;
+    this.emit({ type: 'fire', pos: m, dir: d, id: p.id });
+  }
+
+  cannonMuzzle(c) {
+    const s = c.ship;
+    const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
+    return { pos: s.toWorld(V().copy(dl).multiplyScalar(1.35).add(c.pivot)), dir: s.dirToWorld(dl), speed: C.CANNON_SPEED };
+  }
+  pcMuzzle(c) {
+    const s = c.ship;
+    const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
+    return { pos: s.toWorld(V().copy(dl).multiplyScalar(1.3).add(tA.copy(c.pos).add(tB.set(0, 0.7, 0)))), dir: s.dirToWorld(dl), speed: C.LAUNCH_SPEED };
+  }
+
+  // ======================= player cannon =======================
+  launch(p, c) {
+    if (c.broken || c.cooldown > 0) return;
+    const m = this.pcMuzzle(c);
+    c.cooldown = C.LAUNCH_COOLDOWN; c.occupant = null; p.inPC = null;
+    p.flying = true; p.flyFrom = c.ship; p.flyT = 0;
+    p.flyPos.copy(m.pos); p.flyVel.copy(m.dir).multiplyScalar(m.speed);
+    this.emit({ type: 'launch', id: p.id, pos: m.pos, dir: m.dir, ship: c.ship.id });
+  }
+
+  updateFlight(p, dt) {
+    const steps = 4, sdt = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      p.flyT += sdt;
+      const prev = tC.copy(p.flyPos);
+      p.flyVel.y -= C.GRAVITY_BALL * sdt;
+      p.flyPos.addScaledVector(p.flyVel, sdt);
+      if (p.flyPos.y < waveHeight(p.flyPos.x, p.flyPos.z, this.t) - 0.1) {
+        p.ship = p.flyFrom; p.ship.toLocal(p.flyPos, p.pos);
+        this.emit({ type: 'splash', pos: p.flyPos.clone(), big: true });
+        this.downPirate(p, 'sea');
+        return;
+      }
+      for (const sh of this.ships) {
+        if (sh === p.flyFrom && p.flyT < 0.5) continue;
+        const l = sh.toLocal(p.flyPos, V());
+        if (!sh.near(l, 0.4)) continue;
+        if (this.collides(sh, l.x, l.y, l.z) || l.y < NY * CELL) {
+          // step back until we're clear, then carry on as a normal pirate on that ship
+          const back = sh.toLocal(prev, V());
+          let pos = l;
+          if (this.collides(sh, l.x, l.y, l.z)) pos = back;
+          for (let up = 0; up < 8 && this.collides(sh, pos.x, pos.y, pos.z); up++) pos.y += CELL / 2;
+          p.ship = sh; p.pos.copy(pos);
+          p.vel.copy(sh.dirToLocal(p.flyVel)).multiplyScalar(0.5);
+          p.flying = false; p.onGround = false;
+          this.emit({ type: 'land', id: p.id, ship: sh.id });
+          return;
+        }
+      }
+    }
+  }
+
+  // ======================= powder keg =======================
+  dropKeg(p) {
+    const k = p.keg; if (!k) return;
+    p.keg = null; k.carrier = null;
+    k.ship = p.ship; k.state = k.fuse > 0 ? 'lit' : 'placed';
+    k.pos.set(p.pos.x + Math.sin(p.yaw) * 0.6, p.pos.y + 0.05, p.pos.z + Math.cos(p.yaw) * 0.6);
+    if (this.kegBlocked(k)) k.pos.set(p.pos.x, p.pos.y + 0.05, p.pos.z);
+    k.vel.set(0, 0, 0);
+  }
+  kegBlocked(k) { return k.ship.grid.solidAt(k.pos.x, k.pos.y + 0.3, k.pos.z); }
+
+  lightKeg(p) {
+    const k = p.keg;
+    this.dropKeg(p);
+    k.state = 'lit'; k.fuse = C.KEG_FUSE; k.lighter = p;
+    this.emit({ type: 'kegLit', ship: k.ship.id, home: k.home.id, id: p.id, pos: k.ship.toWorld(k.pos) });
+  }
+
+  tryDefuse(p, dt) {
+    let target = null;
+    for (const s of this.ships) {
+      const k = s.keg;
+      if (k.state !== 'lit' || k.ship !== p.ship) continue;
+      if (Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < 1.7 && Math.abs(k.pos.y - p.pos.y) < 1.3) target = k;
+    }
+    const still = Math.hypot(p.vel.x, p.vel.z) < 0.35 && !p.input.mx && !p.input.mz && p.onGround;
+    if (!target || !still) { p.defuseT = 0; return; }
+    p.defuseT += dt;
+    if (p.defuseT >= C.KEG_DEFUSE) {
+      p.defuseT = 0;
+      target.state = 'placed'; target.fuse = 0; target.lighter = null;
+      this.emit({ type: 'kegDefused', id: p.id, ship: target.ship.id, pos: target.ship.toWorld(target.pos) });
+    }
+  }
+
+  updateKeg(k, dt) {
+    if (k.state === 'gone') return;
+    if (k.state === 'carried') {
+      const c = k.carrier;
+      if (!c || !c.alive) { k.state = 'placed'; k.carrier = null; return; }
+      k.ship = c.ship;
+      if (!c.flying) k.pos.set(c.pos.x, c.pos.y + 0.9, c.pos.z);
+      return;
+    }
+    // falling if the floor's gone
+    const s = k.ship;
+    const below = s.grid.solidAt(k.pos.x, k.pos.y - 0.05, k.pos.z) || this.plankAt(s, tA.set(k.pos.x, k.pos.y - 0.05, k.pos.z), 0.05);
+    if (!below) {
+      k.vel.y -= C.GRAVITY * dt; k.pos.addScaledVector(k.vel, dt);
+      const [i, j, kk] = s.grid.toCell(k.pos.x, k.pos.y, k.pos.z);
+      if (s.grid.solid(i, j, kk)) { k.pos.y = (j + 1) * CELL; k.vel.set(0, 0, 0); }
+      const w = s.toWorld(k.pos, tB);
+      if (w.y < waveHeight(w.x, w.z, this.t)) {
+        k.state = 'gone';
+        this.emit({ type: 'splash', pos: w.clone(), big: true });
+        this.emit({ type: 'kegLost', ship: k.home.id, pos: w.clone() });
+        return;
+      }
+    } else k.vel.set(0, 0, 0);
+    if (k.state === 'lit') {
+      k.fuse -= dt;
+      if (k.fuse <= 0) this.explodeKeg(k);
+    }
+  }
+
+  explodeKeg(k) {
+    if (k.state === 'gone') return;
+    const s = k.ship;
+    if (k.carrier) { k.carrier.keg = null; }
+    k.state = 'gone'; k.carrier = null;
+    const lp = k.pos.clone().add(tA.set(0, 0.4, 0));
+    const wpos = s.toWorld(lp);
+    const by = k.lighter;
+    const broken = this.blast(s, lp, C.KEG_RADIUS * 0.7, C.KEG_RADIUS, by, 3);
+    for (const g of s.gear) if (!g.broken && g.pos.distanceTo(lp) < C.KEG_RADIUS + 0.6) this.breakGear(g, by);
+    this.removePlanks(s, lp, C.KEG_RADIUS);
+    for (const p of this.pirates) {
+      if (!p.alive) continue;
+      const pw = p.flying ? p.flyPos : p.ship.toWorld(tB.copy(p.pos).add(tC.set(0, 0.9, 0)), V());
+      const d = pw.distanceTo(wpos);
+      if (d < C.KEG_KO_RADIUS) { p.health = 0; if (by && by.home !== p.home) { p.lastHitBy = by; p.lastHitT = this.t; } }
+      else if (d < C.KEG_PUSH_RADIUS && p.ship === s && !p.flying) {
+        const f = 1 - d / C.KEG_PUSH_RADIUS;
+        const dir = s.dirToLocal(V().copy(pw).sub(wpos).normalize());
+        if (p.manning || p.inPC) this.leave(p);
+        p.vel.addScaledVector(dir, 12 * f); p.vel.y += 5 * f; p.onGround = false;
+        p.health -= 40 * f;
+      }
+    }
+    if (by && by.home !== s) by.stats.kegs++;
+    this.emit({ type: 'kegBoom', ship: s.id, home: k.home.id, pos: wpos, broken, by: by ? by.id : null });
+    this.spawnDebris(s, broken, wpos, 1.6);
+  }
+
+  // ======================= cannonballs =======================
   updateBalls(dt) {
-    const steps = 4;
-    const sdt = dt / steps;
+    const steps = 4, sdt = dt / steps;
     for (let b = this.balls.length - 1; b >= 0; b--) {
       const ball = this.balls[b];
       let dead = false;
-      for (let s = 0; s < steps && !dead; s++) {
+      for (let st = 0; st < steps && !dead; st++) {
         const from = ball.pos.clone();
         if (ball.under >= 0) {
-          ball.vel.multiplyScalar(Math.pow(0.04, sdt));
-          ball.vel.y -= 2 * sdt;
-          ball.under += sdt;
-          if (ball.under > 0.35) { dead = true; break; }
-        } else {
-          ball.vel.y -= C.GRAVITY_BALL * sdt;
-        }
+          ball.vel.multiplyScalar(Math.pow(0.04, sdt)); ball.under += sdt;
+          if (ball.under > 0.3) { dead = true; break; }
+        } else ball.vel.y -= C.GRAVITY_BALL * sdt;
         ball.pos.addScaledVector(ball.vel, sdt);
         ball.life -= sdt;
-        // hit a ship?
-        for (const ship of Object.values(this.ships)) {
-          const hit = this.traceShip(ship, from, ball.pos, ball);
-          if (hit) { this.impact(ship, hit, ball); dead = true; break; }
+        for (const s of this.ships) {
+          const hit = this.traceShip(s, from, ball.pos, ball);
+          if (hit) { this.impact(s, hit, ball); dead = true; break; }
         }
         if (dead) break;
-        // hit the sea
-        const sea = waveHeight(ball.pos.x, ball.pos.z, this.t);
-        if (ball.under < 0 && ball.pos.y < sea) {
-          ball.under = 0;
-          this.emit({ type: 'splash', pos: ball.pos.clone().setY(sea), big: true });
+        // flying pirates can be swatted out of the air
+        for (const p of this.pirates) {
+          if (p.alive && p.flying && p.flyPos.distanceTo(ball.pos) < 0.7 && p.home !== ball.owner?.home) {
+            p.health = 0; p.lastHitBy = ball.owner; p.lastHitT = this.t;
+            this.downPirate(p, 'blast', ball.owner);
+          }
         }
-        if (ball.life <= 0 || ball.pos.y < -10) dead = true;
+        const sea = waveHeight(ball.pos.x, ball.pos.z, this.t);
+        if (ball.under < 0 && ball.pos.y < sea) { ball.under = 0; this.emit({ type: 'splash', pos: ball.pos.clone().setY(sea), big: true }); }
+        if (ball.life <= 0) dead = true;
       }
       if (dead) this.balls.splice(b, 1);
     }
   }
 
-  traceShip(ship, from, to, ball) {
-    const a = ship.toLocal(from, new THREE.Vector3());
-    const b = ship.toLocal(to, new THREE.Vector3());
-    // quick reject: outside the ship's box
-    const hx = NX * CELL / 2 + 1, hz = NZ * CELL / 2 + 1;
-    if ((a.x < -hx && b.x < -hx) || (a.x > hx && b.x > hx) || (a.z < -hz && b.z < -hz) || (a.z > hz && b.z > hz)) return null;
-    if (a.y > NY * CELL + 14 && b.y > NY * CELL + 14) return null;
-    const len = a.distanceTo(b);
-    const n = Math.max(1, Math.ceil(len / 0.15));
-    const pt = new THREE.Vector3();
-    for (let s = 1; s <= n; s++) {
-      pt.lerpVectors(a, b, s / n);
-      // pirates
+  traceShip(s, from, to, ball) {
+    const a = s.toLocal(from, V()), b = s.toLocal(to, V());
+    if (!s.near(a, 1.5) && !s.near(b, 1.5)) {
+      // a fast ball could skip over: only bother if the segment crosses the box
+      const mid = V().lerpVectors(a, b, 0.5);
+      if (!s.near(mid, 2)) return null;
+    }
+    const len = a.distanceTo(b), n = Math.max(1, Math.ceil(len / 0.15));
+    const pt = V();
+    for (let i = 1; i <= n; i++) {
+      pt.lerpVectors(a, b, i / n);
+      if (!s.near(pt, 0.6) && pt.y < 15) continue;
       for (const p of this.pirates) {
-        if (!p.alive || p.ship !== ship) continue;
+        if (!p.alive || p.ship !== s || p.flying) continue;
         const dx = pt.x - p.pos.x, dz = pt.z - p.pos.z, dy = pt.y - (p.pos.y + 0.9);
-        if (dx * dx + dz * dz < 0.5 * 0.5 && Math.abs(dy) < 1.0) return { local: pt.clone(), pirate: p };
+        if (dx * dx + dz * dz < 0.25 && Math.abs(dy) < 1.0) return { local: pt.clone(), pirate: p };
       }
-      // masts
-      for (const m of ship.masts) {
-        if (m.fallen) continue;
-        if (Math.hypot(pt.x - m.x, pt.z) < 0.4 && pt.y > (DECK_J + 1) * CELL && pt.y < 14) return { local: pt.clone(), mast: m };
+      for (const g of s.gear) {
+        if (g.broken) continue;
+        if (g.kind === 'mast') { if (Math.hypot(pt.x - g.pos.x, pt.z - g.pos.z) < 0.4 && pt.y > (DECK_J + 1) * CELL && pt.y < 14) return { local: pt.clone(), gear: g }; continue; }
+        if (g.r && Math.hypot(pt.x - g.pos.x, pt.z - g.pos.z) < g.r * 0.8 && pt.y > g.pos.y && pt.y < g.pos.y + g.h) return { local: pt.clone(), gear: g };
       }
-      // cannons
-      for (const c of ship.cannons) {
-        if (c.broken) continue;
-        if (pt.distanceTo(c.pivot) < 0.55) return { local: pt.clone(), cannon: c };
-      }
-      if (ship.grid.solidAt(pt.x, pt.y, pt.z)) return { local: pt.clone() };
+      const k = s.keg;
+      if (k.ship === s && k.state !== 'gone' && k.state !== 'carried' && pt.distanceTo(tA.copy(k.pos).add(tB.set(0, 0.4, 0))) < 0.5) return { local: pt.clone(), keg: k };
+      if (s.grid.solidAt(pt.x, pt.y, pt.z)) return { local: pt.clone() };
+      if (s.planks.length && this.plankAt(s, pt, 0.2)) return { local: pt.clone() };
     }
     return null;
   }
 
-  impact(ship, hit, ball) {
-    const g = ship.grid;
-    const lp = hit.local;
-    const broken = [];
-    const shooter = ball.owner;
-    const enemyHit = ship.team !== ball.team;
-    if (enemyHit && shooter) shooter.stats.hits++;
-    // blocks
-    const R = C.BLAST_SOFT;
-    const [i0, j0, k0] = toCell(lp.x - R, lp.y - R, lp.z - R);
-    const [i1, j1, k1] = toCell(lp.x + R, lp.y + R, lp.z + R);
-    const c3 = new THREE.Vector3();
-    for (let j = Math.max(0, j0); j <= Math.min(NY - 1, j1); j++)
-      for (let k = Math.max(0, k0); k <= Math.min(NZ - 1, k1); k++)
-        for (let i = Math.max(0, i0); i <= Math.min(NX - 1, i1); i++) {
-          const n = idx(i, j, k);
+  // knock blocks out round a point; returns the blocks that broke
+  blast(s, lp, rHard, rSoft, by, hardDmg = 2) {
+    const g = s.grid, broken = [];
+    const [i0, j0, k0] = g.toCell(lp.x - rSoft, lp.y - rSoft, lp.z - rSoft);
+    const [i1, j1, k1] = g.toCell(lp.x + rSoft, lp.y + rSoft, lp.z + rSoft);
+    const c3 = V();
+    for (let j = Math.max(0, j0); j <= Math.min(g.ny - 1, j1); j++)
+      for (let k = Math.max(0, k0); k <= Math.min(g.nz - 1, k1); k++)
+        for (let i = Math.max(0, i0); i <= Math.min(g.nx - 1, i1); i++) {
+          const n = g.idx(i, j, k);
           if (!g.hp[n]) continue;
-          const d = cellCenter(i, j, k, c3).distanceTo(lp);
+          const d = g.center(i, j, k, c3).distanceTo(lp);
           let dmg = 0;
-          if (d < C.BLAST_HARD) dmg = 2; else if (d < R) dmg = Math.random() < 0.7 ? 1 : 0;
-          if (dmg && g.damage(n, dmg)) broken.push({ n, type: g.type[n], pos: ship.toWorld(c3) });
+          if (d < rHard) dmg = hardDmg; else if (d < rSoft) dmg = Math.random() < 0.7 ? 1 : 0;
+          if (dmg && g.damage(n, dmg)) broken.push({ n, type: g.type[n], pos: s.toWorld(c3) });
         }
     for (const n of g.looseBlocks()) {
-      const i = n % NX, k = Math.floor(n / NX) % NZ, j = Math.floor(n / (NX * NZ));
-      broken.push({ n, type: g.type[n], pos: ship.toWorld(cellCenter(i, j, k, c3)), loose: true });
+      const [i, j, k] = g.ijk(n);
+      broken.push({ n, type: g.type[n], pos: s.toWorld(g.center(i, j, k, c3)), loose: true });
     }
-    // cannons
-    for (const c of ship.cannons) {
-      if (c.broken) continue;
-      const d = c.pivot.distanceTo(lp);
-      if (hit.cannon === c) c.hp -= 3;
-      else if (d < 1.1) c.hp -= 1;
-      if (c.hp <= 0) this.breakCannon(c);
+    if (by && by.home !== s) by.stats.blocks += broken.filter(b => g.counts(b.n)).length;
+    return broken;
+  }
+
+  removePlanks(s, lp, r) {
+    const before = s.planks.length;
+    s.planks = s.planks.filter(pk => pk.c.distanceTo(lp) > r);
+    if (s.planks.length !== before) s.plankVersion++;
+  }
+
+  impact(s, hit, ball) {
+    const lp = hit.local, shooter = ball.owner;
+    if (shooter && shooter.home !== s) shooter.stats.hits++;
+    if (hit.keg) { this.explodeKeg(hit.keg); }
+    const broken = this.blast(s, lp, C.BLAST_HARD, C.BLAST_SOFT, shooter);
+    this.removePlanks(s, lp, C.BLAST_SOFT * 0.9);
+    for (const g of s.gear) {
+      if (g.broken) continue;
+      let dmg = 0;
+      if (hit.gear === g) dmg = 3;
+      else if (g.kind !== 'mast' && g.pos.distanceTo(lp) < C.GEAR_BLAST + g.r * 0.5) dmg = 1;
+      if (dmg) { g.hp -= dmg; if (g.hp <= 0) this.breakGear(g, shooter); }
     }
-    // masts
-    if (hit.mast) {
-      hit.mast.hp--;
-      if (hit.mast.hp <= 0 && !hit.mast.fallen) {
-        hit.mast.fallen = true;
-        this.emit({ type: 'mastFall', ship: ship.team, mast: ship.masts.indexOf(hit.mast) });
-      }
-    }
-    // pirates: direct hit or blast push
+    const k = s.keg;
+    if (k.ship === s && (k.state === 'stored' || k.state === 'placed' || k.state === 'lit') && k.pos.distanceTo(lp) < 1.0) this.explodeKeg(k);
     for (const p of this.pirates) {
-      if (!p.alive || p.ship !== ship) continue;
-      const centre = tmpV.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
+      if (!p.alive || p.ship !== s || p.flying) continue;
+      const centre = tA.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
       const d = centre.distanceTo(lp);
       if (hit.pirate === p) {
         p.health = 0;
-        if (shooter && shooter.team !== p.team) { p.lastHitBy = shooter; p.lastHitT = this.t; }
-        p.vel.set(0, 0, 0);
+        if (shooter && shooter.home !== p.home) { p.lastHitBy = shooter; p.lastHitT = this.t; }
         continue;
       }
       if (d < C.BLAST_PUSH) {
         const f = 1 - d / C.BLAST_PUSH;
-        const dir = tmpV2.copy(centre).sub(lp); dir.y = Math.max(dir.y, 0.2);
-        dir.normalize();
-        if (p.manning) this.leaveCannon(p);
-        p.vel.addScaledVector(dir, C.BLAST_PUSH_SPEED * f);
-        p.vel.y += 3.5 * f;
-        p.onGround = false;
+        const dir = tB.copy(centre).sub(lp); dir.y = Math.max(dir.y, 0.2); dir.normalize();
+        if (p.manning || p.inPC) this.leave(p);
+        if (p.inNest) p.inNest = null;
+        p.vel.addScaledVector(dir, C.BLAST_PUSH_SPEED * f); p.vel.y += 3.5 * f; p.onGround = false;
         p.health -= 55 * f;
-        if (shooter && shooter.team !== p.team) { p.lastHitBy = shooter; p.lastHitT = this.t; }
+        if (shooter && shooter.home !== p.home) { p.lastHitBy = shooter; p.lastHitT = this.t; }
       }
     }
-    const wpos = ship.toWorld(lp);
-    this.emit({ type: 'impact', pos: wpos, ship: ship.team, broken, team: ball.team, pirate: !!hit.pirate, by: shooter ? shooter.id : null });
-    for (const b of broken) this.debris.push({ pos: b.pos.clone(), vel: new THREE.Vector3((Math.random() - 0.5) * 6, 3 + Math.random() * 5, (Math.random() - 0.5) * 6).add(wpos.clone().sub(b.pos).multiplyScalar(-2)), type: b.type, team: ship.team, life: 4, rot: new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10), floating: false });
+    const wpos = s.toWorld(lp);
+    this.emit({ type: 'impact', pos: wpos, ship: s.id, broken, pirate: !!hit.pirate, by: shooter ? shooter.id : null });
+    this.spawnDebris(s, broken, wpos, 1);
+  }
+
+  spawnDebris(s, broken, wpos, power) {
+    for (const b of broken) {
+      if (this.debris.length > 420) break;
+      const out = V().copy(b.pos).sub(wpos).normalize();
+      this.debris.push({
+        pos: b.pos.clone(),
+        vel: V().set((Math.random() - 0.5) * 5, 3 + Math.random() * 5, (Math.random() - 0.5) * 5).addScaledVector(out, 4 * power),
+        type: b.type, ship: s.id, life: 4 + Math.random(), floating: false,
+        rot: V().set(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+        spin: V().set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10),
+      });
+    }
   }
 
   updateDebris(dt) {
@@ -668,24 +990,17 @@ export class Match {
       const sea = waveHeight(d.pos.x, d.pos.z, this.t);
       if (d.pos.y < sea) {
         if (!d.floating) { d.floating = true; this.emit({ type: 'splash', pos: d.pos.clone().setY(sea), big: false }); }
-        d.vel.multiplyScalar(Math.pow(0.1, dt));
-        d.vel.y += (sea - d.pos.y) * 8 * dt;
-        d.spin.multiplyScalar(Math.pow(0.2, dt));
+        d.vel.multiplyScalar(Math.pow(0.1, dt)); d.vel.y += (sea - d.pos.y) * 8 * dt; d.spin.multiplyScalar(Math.pow(0.2, dt));
       } else d.vel.y -= 12 * dt;
       d.pos.addScaledVector(d.vel, dt);
       d.rot.addScaledVector(d.spin, dt);
     }
-    if (this.debris.length > 400) this.debris.splice(0, this.debris.length - 400);
   }
 
-  // scoreboard numbers
-  teamStats(team) {
-    const ps = this.pirates.filter(p => p.team === team);
-    return {
-      knockouts: ps.reduce((a, p) => a + p.stats.knockouts, 0),
-      hits: ps.reduce((a, p) => a + p.stats.hits, 0),
-      shots: ps.reduce((a, p) => a + p.stats.shots, 0),
-      repairs: ps.reduce((a, p) => a + p.stats.repairs, 0),
-    };
+  // ======================= results =======================
+  crewStats(ship) {
+    const ps = this.pirates.filter(p => p.home === ship);
+    const sum = k => ps.reduce((a, p) => a + p.stats[k], 0);
+    return { knockouts: sum('knockouts'), shots: sum('shots'), hits: sum('hits'), planks: sum('planks'), kegs: sum('kegs'), blocks: sum('blocks') };
   }
 }

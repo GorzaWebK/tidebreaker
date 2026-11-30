@@ -1,48 +1,74 @@
 // Tidebreaker tuning. Everything that changes how the game plays lives here.
 
 export const CELL = 0.5;            // size of one ship block in metres
-export const NX = 44;               // blocks along the ship (22 m)
-export const NZ = 16;               // blocks across the ship (8 m)
-export const NY = 11;               // blocks high
-export const DECK_J = 6;            // main deck layer (top surface at 3.5 m above the keel)
-export const QUARTER_I = 9;         // the raised quarterdeck covers blocks 0..QUARTER_I-1 (the stern)
-export const FORE_I = 38;           // the raised forecastle covers blocks FORE_I..NX-1 (the bow)
+export const NY = 12;               // blocks high
+export const DECK_J = 6;            // main deck layer: hold floor top 0.5 m, deck top 3.5 m
+export const SHIP_BASE_Y = 0.05;    // the flat bottom sits right on the water
 
-export const SHIP_BASE_Y = -1.3;    // world height of the keel when the ship is dry
-export const SHIP_GAP = 34;         // distance between the two ships' centre lines (m)
+// ---- match sizes: ships in a ring, side-on to the middle ----
+// nx/nz: ship size in blocks. Smaller ships when there are more of them.
+export const LAYOUTS = {
+  2: { crew: 6, cannons: 4, nx: 44, nz: 16, radius: 17 },
+  4: { crew: 3, cannons: 2, nx: 34, nz: 14, radius: 21 },
+  6: { crew: 2, cannons: 1, nx: 30, nz: 12, radius: 24 },
+};
 
-export const CANNON_I = [12, 17, 22, 27, 32];  // cannon positions along the enemy-facing side
-export const CANNON_SPEED = 34;     // muzzle speed (m/s)
+export const SHIP_COLORS = ['#2f6fe0', '#d8382f', '#2fae4e', '#e6b422', '#8f4fd8', '#ee7a1c'];
+export const SHIP_COLORS_CB = ['#2f6fe0', '#f08a1c', '#f2f2f2', '#e6b422', '#8f4fd8', '#1fb5c7'];
+export const SHIP_NAMES = ['Blue', 'Red', 'Green', 'Gold', 'Purple', 'Orange'];
+
+// ---- cannons ----
+export const CANNON_SPEED = 34;
 export const GRAVITY_BALL = 12;
-export const RELOAD = 4.5;          // seconds between shots for one cannon
-export const YAW_LIMIT = 0.7;       // radians either side of straight out
-export const PITCH_MIN = -0.14, PITCH_MAX = 0.5;
-export const CANNON_HP = 3;
-export const CANNON_REBUILD = 4.0;  // seconds of hammering to rebuild a broken cannon
-
-export const BLAST_HARD = 0.8;      // blocks this close to an impact take 2 damage
-export const BLAST_SOFT = 1.3;      // blocks this close take 1 damage
-export const BLAST_PUSH = 2.6;      // pirates this close get knocked back
+export const RELOAD = 7.0;
+export const YAW_LIMIT = 1.2;
+export const PITCH_MIN = -0.14, PITCH_MAX = 0.6;
+export const BLAST_HARD = 1.4;     // blocks this close to an impact take 2 damage
+export const BLAST_SOFT = 2.1;      // blocks this close take 1 damage
+export const BLAST_PUSH = 2.8;      // pirates this close get knocked back
 export const BLAST_PUSH_SPEED = 10;
+export const GEAR_BLAST = 1.1;      // gear this close to a cannonball impact is hit
 
-export const CREW = 6;              // pirates per team
+// ---- player cannon ----
+export const LAUNCH_SPEED = 25;
+export const LAUNCH_COOLDOWN = 20;
+export const PC_YAW_LIMIT = 1.3, PC_PITCH_MIN = 0.2, PC_PITCH_MAX = 1.05;
+
+// ---- powder keg ----
+export const KEG_FUSE = 5;
+export const KEG_DEFUSE = 1;
+export const KEG_RADIUS = 3.4;      // blocks this close are blown away
+export const KEG_KO_RADIUS = 4.2;   // pirates this close are knocked out
+export const KEG_PUSH_RADIUS = 7;
+
+// ---- pirates ----
 export const PIRATE_R = 0.3, PIRATE_H = 1.7, EYE = 1.55;
 export const WALK = 4.4, JUMP = 5.6, GRAVITY = 18;
-export const RESPAWN = 5;
-export const REPAIR_TIME = 0.9;     // seconds to put one block back
-export const REPAIR_REACH = 3.6;
+export const RESPAWN = 3;
+export const REACH = 1.9;           // how close you need to be to use things
 
-export const LEAK_RATE = 0.00014;  // water per second for each hole at the waterline
-export const PUMP_RATE = 0.004;     // a sound hull slowly pumps itself out
-export const SINK_AT = 1;           // water level at which the ship goes down
-export const SINK_LOWER = 0.9;      // the ship settles this far (m) as it fills with water
-export const MATCH_TIME = 8 * 60;
+// ---- guns ----
+export const GUNS = {
+  musket:      { name: 'Musket',      pellets: 1, spread: 0.006, range: 90, damage: 75, reload: 3.0 },
+  blunderbuss: { name: 'Blunderbuss', pellets: 7, spread: 0.10, range: 18, damage: 18, reload: 2.4 },
+  flintlock:   { name: 'Flintlock',   pellets: 1, spread: 0.022, range: 40, damage: 40, reload: 1.6 },
+};
 
-export const TEAMS = ['blue', 'red'];
-export const TEAM_NAME = { blue: 'Blue', red: 'Red' };
+// ---- planks ----
+export const PLANK = { len: 1.6, thick: 0.12, wide: 0.5 };
+export const PLANK_CARRY = 4, PLANK_GRAB = 2, PLANK_REACH = 3.6;
+export const PLANK_WORTH = 3;       // a plank counts as this many blocks of ship health
+export const MAX_PLANKS = 160;      // per ship
+
+// ---- winning ----
+export const OUT_AT = 0.10;         // a ship at 10% health or less is out
+export const MATCH_TIME = 10 * 60;
 
 export const DIFFICULTY = {
-  easy:   { aimErr: 0.09, aimSpeed: 0.9, think: 1.4, targetCrew: 0.15 },
-  normal: { aimErr: 0.05, aimSpeed: 1.4, think: 0.8, targetCrew: 0.3 },
-  hard:   { aimErr: 0.028, aimSpeed: 2.1, think: 0.4, targetCrew: 0.45 },
+  easy:   { aimErr: 0.08, aimSpeed: 0.9, think: 1.3, gunErr: 0.07, react: 1.0, raid: 0.4 },
+  normal: { aimErr: 0.045, aimSpeed: 1.4, think: 0.8, gunErr: 0.04, react: 0.6, raid: 0.7 },
+  hard:   { aimErr: 0.025, aimSpeed: 2.1, think: 0.4, gunErr: 0.022, react: 0.35, raid: 1 },
 };
+
+// ---- doubloons ----
+export const REWARDS = { played: 20, win: 100, knockout: 10, blockPer: 8, plank: 2, keg: 25 };

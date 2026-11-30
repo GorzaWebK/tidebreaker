@@ -4,59 +4,100 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tidebreaker</title>
-  <meta name="description" content="Red against Blue pirate ship battles. Man the cannons, smash the other ship apart and patch your own hull before it sinks.">
+  <meta name="description" content="Pirate ship battles: up to six ships in a ring. Man the cannons, launch yourself across with the keg, patch your own ship with planks.">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <div id="game"></div>
+  <div id="vignette"></div>
 
-  <!-- title screen -->
-  <section id="title" class="screen">
-    <div class="title-card">
-      <h1 class="logo">Tidebreaker</h1>
-      <p class="tag">Red against Blue. Smash their ship. Patch your own. Don't fall in.</p>
-      <div class="menu">
-        <button id="play" class="big">Set sail</button>
-        <div class="row">
-          <span class="label">Your team</span>
-          <div class="seg" id="teamSeg">
-            <button data-v="blue" class="blue">Blue</button>
-            <button data-v="red" class="red">Red</button>
-          </div>
-        </div>
-        <div class="row">
-          <span class="label">Bots</span>
-          <div class="seg" id="diffSeg">
-            <button data-v="easy">Easy</button>
-            <button data-v="normal">Normal</button>
-            <button data-v="hard">Hard</button>
-          </div>
-        </div>
-        <div class="row">
-          <span class="label">Mode</span>
-          <div class="seg" id="modeSeg">
-            <button data-v="broadside">Broadside</button>
-          </div>
-        </div>
-        <div class="row">
-          <label class="label" for="nameInput">Pirate name</label>
-          <input id="nameInput" maxlength="14" placeholder="Captain ..." autocomplete="off" spellcheck="false">
-        </div>
-        <p class="note">Make up a pirate name. Don't use your real name.</p>
-        <div class="row buttons">
-          <button id="howBtn">How to play</button>
-          <button id="setBtn">Settings</button>
-          <button id="watchBtn">Watch the bots</button>
-        </div>
-        <button class="soon" disabled title="Coming soon">Play with friends (coming soon)</button>
-      </div>
+  <!-- ===== home ===== -->
+  <section id="home" class="screen">
+    <h1 class="logo">Tidebreaker</h1>
+    <div class="boards">
+      <button class="b big wide r1" data-go="quick">Set sail<small>quick game</small></button>
+      <button class="b r2" data-go="setup">Make a game</button>
+      <button class="b r3" data-go="practice">Practice</button>
+      <div class="slate"><input id="joinCode" maxlength="5" placeholder="_ _ _ _ _" spellcheck="false" autocomplete="off"><button class="go" data-go="join">join</button></div>
+      <button class="b r4" data-go="shop">The shop</button>
+      <button class="b r5" data-go="account">Account</button>
+      <button class="b small r6" data-go="how">How to play</button>
+      <button class="b small r7" data-go="settings">Settings</button>
     </div>
-    <p class="foot">Mode: <b>Broadside</b>. First ship to fill with water and sink loses.</p>
+    <div class="board coins top1"><span class="coin"></span><span id="coinCount">0</span></div>
+    <button class="board me-board top2" data-go="account" id="meName">Name your pirate</button>
+    <div class="note-pin" id="recordNote"></div>
+    <div class="foot">v0.1 &middot; made-up names only, please</div>
   </section>
 
-  <!-- how to play -->
-  <section id="how" class="screen panel hidden">
+  <!-- ===== make a game / practice ===== -->
+  <section id="setup" class="screen panel hidden">
     <div class="card">
+      <h2 id="setupTitle">Make a game</h2>
+      <div class="opt"><span>Ships</span>
+        <div class="seg" id="shipSeg"><button data-v="2">2 ships</button><button data-v="4">4 ships</button><button data-v="6">6 ships</button></div>
+      </div>
+      <p class="hint" id="shipHint"></p>
+      <div class="opt"><span>Bots</span>
+        <div class="seg" id="diffSeg"><button data-v="easy">Easy</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button></div>
+      </div>
+      <div class="opt" id="visRow"><span>Who can join</span>
+        <div class="seg" id="visSeg"><button data-v="private">Friends with the code</button><button data-v="public">Anyone</button></div>
+      </div>
+      <p class="hint" id="onlineHint">Playing online with friends is coming next. For now this starts a game against bots.</p>
+      <div class="row"><button class="b small" data-go="home">Back</button><button class="b big" id="startBtn">Set sail</button></div>
+    </div>
+  </section>
+
+  <!-- ===== notice for things that are coming ===== -->
+  <section id="soon" class="screen panel hidden">
+    <div class="card small">
+      <h2>Coming soon</h2>
+      <p id="soonText">Online games are the next thing being built. Until then, try a practice game against bots.</p>
+      <div class="row"><button class="b small" data-go="home">Back</button><button class="b big" data-go="practice">Practice</button></div>
+    </div>
+  </section>
+
+  <!-- ===== shop ===== -->
+  <section id="shop" class="screen hidden">
+    <h1 class="logo small">The shop</h1>
+    <div class="board coins top1"><span class="coin"></span><span class="coinCount2">0</span></div>
+    <div class="tabs">
+      <button class="board nail tab on">Hats</button>
+      <button class="board nail tab soonTab">Outfits</button>
+      <button class="board nail tab soonTab">Beards &amp; patches</button>
+      <button class="board nail tab soonTab">Shoulder pets</button>
+      <button class="board nail tab soonTab">Gun skins</button>
+    </div>
+    <div class="shelf" id="shelf"></div>
+    <div class="board prev" id="shopPrev">
+      <div class="nm" id="prevName"></div>
+      <p id="prevText"></p>
+      <button class="buy" id="buyBtn"></button>
+    </div>
+    <button class="board back" data-go="home">Back</button>
+    <canvas id="shop3d"></canvas>
+  </section>
+
+  <!-- ===== account ===== -->
+  <section id="account" class="screen panel hidden">
+    <div class="card">
+      <h2>Your pirate</h2>
+      <div class="opt"><span>Pirate name</span><div class="nameRow"><input id="nameInput" maxlength="16" spellcheck="false" autocomplete="off"><button class="b small" id="diceBtn" title="Pick a random name">Random</button></div></div>
+      <p class="hint warn">Make up a pirate name. Don't use your real name.</p>
+      <div class="statgrid" id="statGrid"></div>
+      <h3>Account code</h3>
+      <p class="hint">Your progress saves in this browser. Download your code to keep it safe or use it on another computer.</p>
+      <div class="row"><button class="b small" id="dlBtn">Download my code</button></div>
+      <div class="opt"><span>Load a code</span><div class="nameRow"><input id="codeInput" placeholder="TIDE-...." spellcheck="false" autocomplete="off"><button class="b small" id="loadBtn">Load</button></div></div>
+      <p class="hint" id="codeMsg"></p>
+      <div class="row"><button class="b big" data-go="home">Done</button></div>
+    </div>
+  </section>
+
+  <!-- ===== how to play ===== -->
+  <section id="how" class="screen panel hidden">
+    <div class="card wide">
       <h2>How to play</h2>
       <div class="cols">
         <div>
@@ -64,95 +105,111 @@
           <table class="keys">
             <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Walk</td></tr>
             <tr><td>Mouse</td><td>Look and aim</td></tr>
+            <tr><td>Left click</td><td>Shoot / fire the cannon / launch</td></tr>
             <tr><td><kbd>Space</kbd></td><td>Jump</td></tr>
-            <tr><td><kbd>E</kbd></td><td>Man a cannon / let go of it</td></tr>
-            <tr><td>Left click</td><td>Fire the cannon</td></tr>
-            <tr><td>Hold <kbd>F</kbd></td><td>Patch the hull / rebuild a cannon</td></tr>
-            <tr><td><kbd>Tab</kbd></td><td>Scoreboard</td></tr>
-            <tr><td><kbd>M</kbd></td><td>Mute</td></tr>
+            <tr><td><kbd>E</kbd></td><td>Use: cannons, plank barrels, weapon rack, crow's nest, pick up or drop the keg</td></tr>
+            <tr><td><kbd>F</kbd></td><td>Light the keg you're carrying. Hold next to a lit keg (standing still) to defuse it</td></tr>
+            <tr><td><kbd>R</kbd> or right click</td><td>Put down a plank where you're looking</td></tr>
+            <tr><td><kbd>1</kbd> <kbd>2</kbd> / wheel</td><td>Main gun / flintlock</td></tr>
+            <tr><td><kbd>Tab</kbd></td><td>Scores</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
           </table>
         </div>
         <div>
-          <h3>Broadside</h3>
+          <h3>The rules</h3>
           <ul>
-            <li>Each team has one ship and six pirates. Bots fill any spots that aren't real players.</li>
-            <li>Cannonballs smash planks out of a ship. <b>Holes near the waterline let water in.</b> When a ship fills up, it sinks and that team loses.</li>
-            <li>Hit the deck to knock holes in the floor. Anyone who falls through a hole or over the side lands in the sea and is <b>knocked out</b>. They come back after a few seconds.</li>
-            <li>A cannonball landing close by can blow pirates clean overboard.</li>
-            <li>Hold <kbd>F</kbd> near a hole to patch it. The green box shows which plank you'll fix. Patch leaks first!</li>
-            <li>A cannon that breaks can be rebuilt. Stand next to it and hold <kbd>F</kbd>.</li>
-            <li>The ring round each cannon fills up as it reloads, and turns green when it's ready.</li>
+            <li>Every ship is for itself. Bots fill any empty crew spots.</li>
+            <li>Cannonballs smash planks out of ships. A ship at <b>10% health</b> is out.</li>
+            <li>Touching the water knocks you out. You come back on a <b>respawn platform</b> after 3 seconds.</li>
+            <li>Each ship has four platforms. Once they're all smashed, anyone who's knocked out stays out. Knock out a whole crew and that ship is out.</li>
+            <li>Grab planks from the barrels in the hold (2 at a time, up to 4) and put them anywhere to patch holes.</li>
+            <li>Each ship has <b>one powder keg</b> for the whole game. Carry it into the <b>player cannon</b> and launch yourself across, then light it: 5 seconds to boom.</li>
+            <li>The player cannon needs 20 seconds between launches. Anyone can use any ship's player cannon.</li>
+            <li>Gear you smash stays smashed: cannons, barrels, the weapon rack, the crow's nest, platforms.</li>
+            <li>Last ship standing wins. After 10 minutes, the healthiest ship wins.</li>
           </ul>
         </div>
       </div>
-      <button class="close">Back</button>
+      <div class="row"><button class="b big" data-go="back">Back</button></div>
     </div>
   </section>
 
-  <!-- settings -->
+  <!-- ===== settings ===== -->
   <section id="settings" class="screen panel hidden">
     <div class="card">
       <h2>Settings</h2>
       <div class="settings">
         <label>Mouse sensitivity <input type="range" id="sSens" min="0.2" max="3" step="0.05"><output></output></label>
         <label>Field of view <input type="range" id="sFov" min="60" max="100" step="1"><output></output></label>
-        <label>Master volume <input type="range" id="sVol" min="0" max="1" step="0.05"><output></output></label>
-        <label>Music volume <input type="range" id="sMusic" min="0" max="1" step="0.05"><output></output></label>
+        <label>Volume <input type="range" id="sVol" min="0" max="1" step="0.05"><output></output></label>
+        <label>Music <input type="range" id="sMusic" min="0" max="1" step="0.05"><output></output></label>
         <label class="check"><input type="checkbox" id="sInvert"> Invert mouse up/down</label>
-        <label class="check"><input type="checkbox" id="sGuide"> Show where cannonballs will land</label>
-        <label class="check"><input type="checkbox" id="sCb"> Colour-blind team colours (blue / orange)</label>
+        <label class="check"><input type="checkbox" id="sGuide"> Show where cannonballs and launches will land</label>
+        <label class="check"><input type="checkbox" id="sCb"> Colour-blind friendly ship colours</label>
         <label class="check"><input type="checkbox" id="sShake"> Camera shake</label>
-        <label>Graphics
-          <select id="sQuality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-        </label>
-        <p class="note">Graphics and colour changes apply to the next match.</p>
+        <label>Graphics <select id="sQuality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <p class="hint">Graphics and colour changes apply from the next game.</p>
       </div>
-      <button class="close">Back</button>
+      <div class="row"><button class="b big" data-go="back">Back</button></div>
     </div>
   </section>
 
-  <!-- in-game HUD -->
-  <section id="hud" class="hidden">
-    <div class="top">
-      <div class="shipbar blue" id="barBlue"><span class="nm">Blue</span><div class="meter"><i></i></div><span class="pct"></span></div>
-      <div class="clock" id="clock">8:00</div>
-      <div class="shipbar red" id="barRed"><span class="nm">Red</span><div class="meter"><i></i></div><span class="pct"></span></div>
+  <!-- ===== loading ===== -->
+  <section id="loading" class="screen hidden">
+    <div class="loadwrap">
+      <div style="text-align:center"><h1 class="logo">Tidebreaker</h1><div class="sub">Smash their ship. Patch your own. Don't touch the water.</div></div>
+      <div class="bottom">
+        <div class="tipcard"><span class="t">Tip</span><p id="tipText"></p></div>
+        <div class="barrow">
+          <svg class="wheel" viewBox="-50 -50 100 100"><g fill="none" stroke="#c79a63" stroke-width="7" stroke-linecap="round"><circle r="30"/><circle r="9" fill="#7c4a28"/><g id="sp"><line x1="0" y1="-12" x2="0" y2="-46"/></g><use href="#sp" transform="rotate(45)"/><use href="#sp" transform="rotate(90)"/><use href="#sp" transform="rotate(135)"/><use href="#sp" transform="rotate(180)"/><use href="#sp" transform="rotate(225)"/><use href="#sp" transform="rotate(270)"/><use href="#sp" transform="rotate(315)"/></g></svg>
+          <div class="bar"><i id="loadBar"></i><b id="loadPct">0%</b></div>
+        </div>
+        <div class="status" id="loadStatus">Hoisting the sails…</div>
+      </div>
     </div>
-    <div class="water-label">Water in the hold</div>
+    <div class="gameinfo" id="loadInfo"></div>
+  </section>
+
+  <!-- ===== in-game HUD ===== -->
+  <section id="hud" class="hidden">
+    <div class="shiptop" id="shipTop"></div>
+    <div class="alert hidden" id="kegAlert"></div>
     <div id="feed"></div>
     <div id="cross"></div>
     <div id="prompt"></div>
-    <div id="alert"></div>
-    <div id="repairBar"><i></i></div>
-    <div id="reload"><span>Reloading</span><div class="meter"><i></i></div></div>
+    <div id="toast"></div>
+    <div id="holdBar"><i></i></div>
     <div id="big"></div>
-    <div id="respawn" class="hidden"><div class="ko">Knocked out!</div><div class="why"></div><div class="count"></div></div>
+    <div class="board nail meb" id="meBoard"><div class="row"><span class="nm" id="meNm"></span><span class="nm" id="meHp"></span></div><div class="hb"><i id="meHpBar"></i></div><div class="crew" id="crewDots"></div></div>
+    <div class="kit">
+      <div class="board pcan" id="pcBoard"></div>
+      <div class="board planks" id="plankBoard"></div>
+      <div class="guns"><div class="board gun" id="gun1"></div><div class="board gun" id="gun2"></div></div>
+    </div>
+    <div id="dead" class="hidden"><div class="ko" id="deadTitle">Knocked out!</div><div class="why" id="deadWhy"></div><div class="count" id="deadCount"></div></div>
     <div id="lockHint" class="hidden">Click to play</div>
     <div id="board" class="hidden"></div>
   </section>
 
-  <!-- pause -->
+  <!-- ===== pause ===== -->
   <section id="pause" class="screen panel hidden">
     <div class="card small">
       <h2>Paused</h2>
-      <button id="resume" class="big">Resume</button>
-      <button id="pHow">How to play</button>
-      <button id="pSet">Settings</button>
-      <button id="quit">Leave match</button>
+      <button class="b big" id="resume">Back to the fight</button>
+      <button class="b small" data-go="how">How to play</button>
+      <button class="b small" data-go="settings">Settings</button>
+      <button class="b small" id="quit">Leave the game</button>
     </div>
   </section>
 
-  <!-- results -->
+  <!-- ===== results ===== -->
   <section id="results" class="screen panel hidden">
-    <div class="card">
+    <div class="card wide">
       <h2 id="resTitle">Victory!</h2>
-      <p id="resWhy"></p>
+      <p id="resWhy" class="center"></p>
+      <div id="resCoins" class="rescoins"></div>
       <div id="resTable"></div>
-      <div class="row buttons">
-        <button id="again" class="big">Play again</button>
-        <button id="toMenu">Main menu</button>
-      </div>
+      <div class="row"><button class="b small" id="toMenu">Main menu</button><button class="b big" id="again">Play again</button></div>
     </div>
   </section>
 

@@ -1,15 +1,15 @@
 // Smoke, splashes, flashes, flying planks, cannonballs and glitter.
 import * as THREE from 'three';
-import { HULL, DECK, RAIL, TRIM, STAIR } from '../shipgrid.js';
+import { HULL, DECK, RAIL, TRIM, STAIR, FLOOR } from '../shipgrid.js';
 import { CANNON_SPEED, GRAVITY_BALL } from '../config.js';
 import { waveHeight } from '../waves.js';
 
-const DEBRIS_COL = { [HULL]: '#6a4127', [DECK]: '#c0905a', [RAIL]: '#7c4a28', [STAIR]: '#a87a48' };
+const DEBRIS_COL = { [HULL]: '#6a4127', [DECK]: '#c0905a', [RAIL]: '#7c4a28', [STAIR]: '#a87a48', [FLOOR]: '#8a6040' };
 
 export class Fx {
-  constructor(scene, palette) {
+  constructor(scene, colors) {
     this.scene = scene;
-    this.palette = palette;
+    this.colors = colors.map(c => new THREE.Color(c));
     // pooled puffs: each has its own material so it can fade
     this.puffs = [];
     const geo = new THREE.IcosahedronGeometry(1, 0);
@@ -21,7 +21,7 @@ export class Fx {
     }
     this.puffN = 0;
     // glitter for knocked-out pirates
-    const gg = new THREE.TetrahedronGeometry(0.09, 0);
+    const gg = new THREE.BoxGeometry(0.08, 0.08, 0.08);
     this.glitter = new THREE.InstancedMesh(gg, new THREE.MeshBasicMaterial({ color: 0xffffff }), 600);
     this.glitter.count = 0;
     this.glitter.frustumCulled = false;
@@ -74,7 +74,7 @@ export class Fx {
       this.puff(pos.clone().addScaledVector(dir, n * 0.15), { size: 0.35 + Math.random() * 0.3, grow: 3, life: 2.2, vel: v, color: n < 2 ? 0xfff0c0 : 0xf2f2f2, grav: -0.3 });
     }
     this.puff(pos, { size: 0.5, grow: 1.5, life: 0.15, color: 0xffc04a, opacity: 1, vel: new THREE.Vector3() });
-    this.flash.position.copy(pos);
+    this.flash.position.copy(pos); this.flash.distance = 18;
     this.flash.intensity = 60; this.flashT = 0.12;
   }
 
@@ -91,27 +91,44 @@ export class Fx {
   impact(pos) {
     for (let i = 0; i < 8; i++) this.puff(pos, { size: 0.35, grow: 2.6, life: 1.5, color: i < 3 ? 0x9a8a78 : 0xd8d2c8, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4) });
     this.puff(pos, { size: 0.6, grow: 1.8, life: 0.18, color: 0xffb14a, opacity: 1, vel: new THREE.Vector3() });
-    this.flash.position.copy(pos); this.flash.intensity = 40; this.flashT = 0.1;
+    this.flash.position.copy(pos); this.flash.distance = 18; this.flash.intensity = 40; this.flashT = 0.1;
   }
+
+  gunSmoke(pos, dir) {
+    for (let i = 0; i < 3; i++) this.puff(pos.clone().addScaledVector(dir, 0.2 + i * 0.15), { size: 0.08, grow: 2.5, life: 0.8, color: 0xeeeeee, opacity: 0.6, vel: dir.clone().multiplyScalar(1.5).add(new THREE.Vector3(0, 0.3, 0)), grav: -0.2 });
+  }
+  bulletHit(pos) { this.puff(pos, { size: 0.06, grow: 1.5, life: 0.4, color: 0xd8c8a8, opacity: 0.8, vel: new THREE.Vector3(0, 0.5, 0), grav: 0 }); }
 
   dust(pos) {
     this.puff(pos, { size: 0.12, grow: 1.4, life: 0.6, color: 0xe9d8b8, opacity: 0.8, vel: new THREE.Vector3((Math.random() - 0.5), 0.8, (Math.random() - 0.5)) });
   }
 
-  glitterBurst(pos, team) {
-    const cols = [this.palette[team].getHex(), 0xffd34d, 0xffffff, 0xff7ad9, 0x7dfcff];
-    for (let i = 0; i < 70; i++) {
-      const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = 2 + Math.random() * 4;
+  // chunky red pixels when someone is hit (no gore, just blocky bits)
+  redPixels(pos, n = 10, big = false) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = (big ? 3 : 1.6) + Math.random() * (big ? 4 : 2.5);
       const r = Math.sqrt(1 - u * u);
-      this.gl.push({ p: pos.clone(), v: new THREE.Vector3(Math.cos(a) * r * s, Math.abs(u) * s + 2, Math.sin(a) * r * s), life: 1.6 + Math.random(), c: cols[i % cols.length], rot: Math.random() * 6 });
+      this.gl.push({ p: pos.clone(), v: new THREE.Vector3(Math.cos(a) * r * s, Math.abs(u) * s + (big ? 2 : 1), Math.sin(a) * r * s), life: 0.6 + Math.random() * (big ? 1 : 0.5), c: i % 4 === 0 ? 0x8a1010 : 0xd42020, rot: 0, size: big ? 1.6 : 1 });
     }
     if (this.gl.length > 600) this.gl.splice(0, this.gl.length - 600);
-    for (let i = 0; i < 5; i++) this.puff(pos, { size: 0.3, grow: 2, life: 0.9, color: 0xffffff, opacity: 0.7 });
+  }
+
+  kegBoom(pos) {
+    for (let i = 0; i < 26; i++) {
+      const v = new THREE.Vector3((Math.random() - 0.5) * 10, Math.random() * 9, (Math.random() - 0.5) * 10);
+      this.puff(pos, { size: 0.6 + Math.random() * 0.6, grow: 3.5, life: 2.4, color: i < 8 ? 0xffb03a : i < 14 ? 0x6a5a4a : 0xc8c0b4, vel: v, opacity: 0.95, grav: 0.5 });
+    }
+    this.puff(pos, { size: 2.2, grow: 2.5, life: 0.3, color: 0xfff0a0, opacity: 1, vel: new THREE.Vector3() });
+    this.flash.position.copy(pos); this.flash.intensity = 220; this.flash.distance = 40; this.flashT = 0.25;
+  }
+
+  sparks(pos) {
+    if (Math.random() < 0.5) this.puff(pos, { size: 0.04, grow: 0.5, life: 0.35, color: Math.random() < 0.5 ? 0xffd060 : 0xfff4c0, opacity: 1, vel: new THREE.Vector3((Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2), grav: 6 });
   }
 
   // draw where the cannonball would go
-  showGuide(muzzle, dir, t) {
-    const p = muzzle.clone(), v = dir.clone().multiplyScalar(CANNON_SPEED);
+  showGuide(muzzle, dir, t, speed = CANNON_SPEED) {
+    const p = muzzle.clone(), v = dir.clone().multiplyScalar(speed);
     let n = 0;
     const dt = 0.035;
     for (let s = 0; s < 200 && n < 60; s++) {
@@ -148,10 +165,9 @@ export class Fx {
       const q = this.gl[i];
       q.life -= dt;
       if (q.life <= 0) { this.gl.splice(i, 1); continue; }
-      q.v.y -= 6 * dt; q.v.multiplyScalar(Math.pow(0.4, dt));
-      q.p.addScaledVector(q.v, dt); q.rot += dt * 8;
-      this.e.set(q.rot, q.rot * 0.7, 0);
-      this.m.makeRotationFromEuler(this.e).setPosition(q.p);
+      q.v.y -= 12 * dt; q.v.multiplyScalar(Math.pow(0.5, dt));
+      q.p.addScaledVector(q.v, dt);
+      this.m.makeScale(q.size || 1, q.size || 1, q.size || 1).setPosition(q.p);
       this.glitter.setMatrixAt(g, this.m);
       this.glitter.setColorAt(g, this.col.set(q.c));
       g++;
@@ -175,7 +191,7 @@ export class Fx {
       this.m.makeRotationFromEuler(this.e).setPosition(d.pos);
       if (d.life < 1) this.m.scale(new THREE.Vector3(d.life, d.life, d.life));
       this.debris.setMatrixAt(i, this.m);
-      this.debris.setColorAt(i, d.type === TRIM ? this.palette[d.team] : this.col.set(DEBRIS_COL[d.type] || '#6a4127'));
+      this.debris.setColorAt(i, d.type === TRIM ? this.colors[d.ship] : this.col.set(DEBRIS_COL[d.type] || '#6a4127'));
     });
     this.debris.count = match.debris.length;
     this.debris.instanceMatrix.needsUpdate = true;
