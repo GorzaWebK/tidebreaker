@@ -1,0 +1,138 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker shop</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1c1008}
+#bg{position:fixed;inset:0}#bg canvas{display:block}
+.ui{position:fixed;inset:0;font-family:'Barlow Condensed',sans-serif;color:#2c1608}
+.board{background:var(--wood);background-size:260px 70px;border-radius:3px;box-shadow:inset 0 2px 0 rgba(255,230,180,.22),inset 0 -3px 0 rgba(0,0,0,.22),0 5px 0 rgba(30,15,5,.75),0 8px 12px rgba(0,0,0,.35);position:relative}
+.nail::before,.nail::after{content:'';position:absolute;top:50%;margin-top:-4px;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#c9c4bb,#3a3632 70%)}
+.nail::before{left:8px}.nail::after{right:8px}
+h1{position:absolute;left:40px;top:22px;margin:0;font-family:'Pirata One',serif;font-weight:400;font-size:72px;color:#f2bf45;text-shadow:0 4px 0 #7a4a12,0 8px 18px rgba(0,0,0,.55);transform:rotate(-1.5deg)}
+.back{position:absolute;left:40px;bottom:30px;padding:10px 30px;font-family:'Pirata One',serif;font-size:30px}
+.coins{position:absolute;right:30px;top:26px;padding:8px 22px;font-family:'Pirata One',serif;font-size:32px;display:flex;align-items:center;gap:10px;transform:rotate(1deg)}
+.coin{width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#d99a1e 60%,#8a5a12);box-shadow:0 0 0 2px #6b4210;display:inline-block;flex:none}
+.tabs{position:absolute;left:40px;top:130px;display:flex;flex-direction:column;gap:12px;width:210px}
+.tab{height:52px;display:flex;align-items:center;padding-left:28px;font-family:'Pirata One',serif;font-size:27px}
+.tab.on{background:var(--red);background-size:260px 70px;color:#fbe9c6;transform:translateX(14px)}
+.tab:nth-child(2){transform:rotate(.8deg)}.tab:nth-child(4){transform:rotate(-.7deg)}
+.tab.on{transform:translateX(14px) rotate(-1deg)}
+/* shelf of items */
+.shelf{position:absolute;left:290px;top:130px;width:600px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px 16px}
+.item{height:178px;background:#efe2c2;border-radius:2px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:10px;box-shadow:0 6px 12px rgba(0,0,0,.45);position:relative;clip-path:polygon(0 1%,20% 0,50% 1.5%,80% 0,100% 1%,99% 50%,100% 99%,75% 100%,45% 98.5%,15% 100%,0 99%,1% 50%)}
+.item::before{content:'';position:absolute;top:8px;left:50%;width:9px;height:9px;margin-left:-4px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#c9c4bb,#3a3632 70%)}
+.slot{width:130px;height:96px;margin-bottom:4px}
+#hats3d{position:fixed;inset:0;pointer-events:none;z-index:5}
+.item .nm{font-family:'Pirata One',serif;font-size:20px;text-align:center;line-height:1}
+.item .pr{font-size:19px;font-weight:700;display:flex;align-items:center;gap:5px;margin-top:2px}
+.item .pr .coin{width:15px;height:15px;box-shadow:0 0 0 1.5px #6b4210}
+.item .tag{font-size:16px;font-weight:700;color:#4f7a2a}
+.item.sel{outline:4px solid #f2bf45;outline-offset:-4px}
+.item.worn .tag{color:#7a3d10}
+.item:nth-child(3n){transform:rotate(1deg)}.item:nth-child(4n+1){transform:rotate(-.8deg)}
+.item.locked{filter:saturate(.6) brightness(.92)}
+/* preview panel */
+.prev{position:absolute;right:30px;bottom:30px;width:330px;padding:14px 20px 16px}
+.prev .nm{font-family:'Pirata One',serif;font-size:28px}
+.prev p{margin:2px 0 10px;font-size:18px;font-weight:600}
+.buy{display:flex;align-items:center;justify-content:center;gap:10px;height:58px;background:var(--red);background-size:260px 70px;border-radius:3px;color:#fbe9c6;font-family:'Pirata One',serif;font-size:32px;box-shadow:inset 0 2px 0 rgba(255,230,180,.22),0 5px 0 rgba(30,15,5,.75)}
+.hint{position:absolute;right:430px;bottom:40px;font-family:'Pirata One',serif;font-size:20px;color:#efe2c2;opacity:.75;transform:rotate(-2deg)}
+</style></head><body>
+<div id="bg"></div><canvas id="hats3d"></canvas>
+<div class="ui">
+  <h1>The shop</h1>
+  <div class="board coins"><span class="coin"></span>1,240</div>
+  <div class="tabs">
+    <div class="board nail tab on">Hats</div>
+    <div class="board nail tab">Outfits</div>
+    <div class="board nail tab">Beards &amp; patches</div>
+    <div class="board nail tab">Shoulder pets</div>
+    <div class="board nail tab">Gun skins</div>
+  </div>
+  <div class="shelf" id="shelf"></div>
+  <div class="board prev">
+    <div class="nm">Bicorne with plume</div>
+    <p>A proper captain's hat with a big red feather.</p>
+    <div class="buy"><span class="coin"></span>Buy for 300</div>
+  </div>
+  <div class="board back">Back</div>
+</div>
+<script>
+function wood(base, dark, seed){const c=document.createElement('canvas');c.width=440;c.height=124;const x=c.getContext('2d');let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+x.fillStyle=base;x.fillRect(0,0,440,124);for(let i=0;i<70;i++){x.strokeStyle=`rgba(${dark},${0.05+r()*0.16})`;x.lineWidth=0.6+r()*1.8;x.beginPath();let y=r()*124;x.moveTo(0,y);for(let px=0;px<=440;px+=20){y+=(r()-.5)*2.2;x.lineTo(px,y);}x.stroke();}
+for(let k=0;k<2;k++){const kx=60+r()*320,ky=20+r()*84;for(let ring=9;ring>1;ring-=2){x.strokeStyle=`rgba(${dark},.25)`;x.lineWidth=1.2;x.beginPath();x.ellipse(kx,ky,ring*2.2,ring*.9,0,0,7);x.stroke();}}return `url(${c.toDataURL()})`;}
+const st=document.documentElement.style;st.setProperty('--wood',wood('#b0814f','60,32,12',11));st.setProperty('--red',wood('#a8352a','50,10,6',47));
+// simple ink drawings of each hat
+const hats=[
+ ['tricorn','Tricorn','owned','worn'],['bandana','Bandana','owned',''],['bicorne','Bicorne with plume','300','sel'],['captain','Captain\'s hat','500',''],
+ ['straw','Straw hat','150',''],['beanie','Fisherman\'s beanie','120',''],['tophat','Top hat','400',''],['admiral','Admiral\'s plume','900','locked'],
+];
+document.getElementById('shelf').innerHTML=hats.map(([id,n,p,cls])=>`<div class="item ${cls}"><div class="slot" data-hat="${id}"></div><div class="nm">${n}</div>${p==='owned'?`<div class="tag">${cls==='worn'?'Wearing':'Owned'}</div>`:`<div class="pr"><span class="coin"></span>${p}</div>`}</div>`).join('');
+</script>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { plankTexture } from '/src/render/textures.js';
+import { makeHat } from '/src/render/hats.js';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true;
+document.getElementById('bg').appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#1c1008');
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 50); cam.position.set(-1.6, 1.4, 5.6); cam.lookAt(-2.05, 1.2, 0);
+cam.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.36, innerHeight * 0.1, innerWidth, innerHeight);
+s.add(new THREE.HemisphereLight(0xffe2b8, 0x2a1408, 0.75));
+const lamp = new THREE.PointLight(0xffc870, 40, 14, 1.6); lamp.position.set(-1, 3, 2.5); lamp.castShadow = true; s.add(lamp);
+const rim = new THREE.DirectionalLight(0x9fc4ff, 0.8); rim.position.set(-4, 3, -3); s.add(rim);
+const tex = plankTexture(); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+const ft = tex.clone(); ft.repeat.set(8, 8); ft.needsUpdate = true;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshLambertMaterial({ map: ft, color: 0x9a6a40 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+const wt = tex.clone(); wt.repeat.set(10, 3); wt.needsUpdate = true;
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(20, 6), new THREE.MeshLambertMaterial({ map: wt, color: 0x6a4024 })); wall.position.set(0, 3, -2); s.add(wall);
+// pirate in a navy coat with a bicorne and parrot
+const M = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const p = new THREE.Group();
+const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c)); m.position.set(x, y, z); m.castShadow = true; p.add(m); return m; };
+box(0.2, 0.75, 0.22, 0x2f2a3a, -0.13, 0.375, 0); box(0.2, 0.75, 0.22, 0x2f2a3a, 0.13, 0.375, 0);
+box(0.22, 0.12, 0.28, 0x1c1a1f, -0.13, 0.06, 0.03); box(0.22, 0.12, 0.28, 0x1c1a1f, 0.13, 0.06, 0.03);
+box(0.56, 0.66, 0.32, 0x1d2a4a, 0, 1.08, 0); // coat
+box(0.5, 0.3, 0.34, 0x1d2a4a, 0, 0.72, 0);
+for (const y of [0.92, 1.06, 1.2]) { box(0.04, 0.04, 0.02, 0xc99a3c, 0.1, y, 0.17); box(0.04, 0.04, 0.02, 0xc99a3c, -0.1, y, 0.17); }
+box(0.58, 0.07, 0.34, 0x3b2414, 0, 0.84, 0);
+box(0.34, 0.34, 0.32, 0xf1c7a0, 0, 1.6, 0);
+box(0.05, 0.06, 0.02, 0x1c1a1f, -0.08, 1.63, 0.165); box(0.05, 0.06, 0.02, 0x1c1a1f, 0.08, 1.63, 0.165);
+box(0.28, 0.1, 0.04, 0x5a3a22, 0, 1.47, 0.16); // beard
+box(0.15, 0.6, 0.16, 0x1d2a4a, -0.36, 1.1, 0); box(0.15, 0.6, 0.16, 0x1d2a4a, 0.36, 1.1, 0);
+box(0.14, 0.12, 0.15, 0xf1c7a0, -0.36, 0.75, 0); box(0.14, 0.12, 0.15, 0xf1c7a0, 0.36, 0.75, 0);
+const worn = makeHat('bicorne'); worn.position.set(0, 1.77, 0); p.add(worn);
+// parrot
+const par = new THREE.Group();
+const pb = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c)); m.position.set(x, y, z); par.add(m); };
+pb(0.14, 0.2, 0.14, 0x2fbf4a, 0, 0.1, 0); pb(0.11, 0.11, 0.11, 0xe23b2f, 0, 0.25, 0.03); pb(0.04, 0.05, 0.07, 0xffc23a, 0, 0.23, 0.11); pb(0.06, 0.18, 0.04, 0x2f6fe0, 0, -0.06, -0.08);
+par.position.set(0.32, 1.42, 0); p.add(par);
+p.position.set(-2.05, 0, 0); p.rotation.y = 0.45; s.add(p);
+// plinth
+const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 0.12, 12), M(0x4a2e1a)); pl.position.set(-2.05, 0.06, 0); pl.receiveShadow = true; s.add(pl);
+p.position.y = 0.12;
+// hats spinning in their cards, drawn on a see-through canvas over the page
+const hr = new THREE.WebGLRenderer({ canvas: document.getElementById('hats3d'), antialias: true, alpha: true });
+hr.setPixelRatio(devicePixelRatio); hr.setSize(innerWidth, innerHeight); hr.outputColorSpace = THREE.SRGBColorSpace; hr.setScissorTest(true); hr.setClearColor(0x000000, 0);
+const slots = [...document.querySelectorAll('.slot')].map((el, i) => {
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(0xfff4e0, 0x6a4a30, 1.6));
+  const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(1, 2, 2); sc.add(d);
+  const hat = makeHat(el.dataset.hat); sc.add(hat);
+  const c = new THREE.PerspectiveCamera(30, 130 / 96, 0.1, 20); c.position.set(0, 0.55, 1.55); c.lookAt(0, 0.12, 0);
+  return { el, sc, hat, c, phase: i * 0.7 };
+});
+let f = 0, t = 0;
+(function loop() {
+  t += 1 / 60;
+  r.render(s, cam);
+  hr.setScissor(0, 0, innerWidth, innerHeight); hr.setViewport(0, 0, innerWidth, innerHeight); hr.clear();
+  for (const sl of slots) {
+    const b = sl.el.getBoundingClientRect();
+    const y = innerHeight - b.bottom;
+    hr.setScissor(b.left, y, b.width, b.height); hr.setViewport(b.left, y, b.width, b.height);
+    sl.hat.rotation.y = t * 1.3 + sl.phase;
+    hr.render(sl.sc, sl.c);
+  }
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>
