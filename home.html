@@ -62,6 +62,56 @@ body.sC .btn.play small{color:#5a3407}
 body.sC .small .btn{padding-left:16px}
 body.sC .join input{border-radius:999px;border:2px solid #d9a632;background:rgba(8,24,42,.9);color:#ffe9b0;padding-left:18px}
 </style>
+
+<style id="styleD">
+/* D: planks wrapped in thick rope */
+body.sD .btn{background:linear-gradient(#6e4325,#55331b);border:5px solid transparent;border-radius:14px;background-clip:padding-box;position:relative;box-shadow:0 8px 16px rgba(0,0,0,.45)}
+body.sD .btn::before{content:'';position:absolute;inset:-7px;border-radius:18px;z-index:-1;background:repeating-linear-gradient(45deg,#d9b778 0 5px,#a8823f 5px 10px);box-shadow:0 0 0 2px #5a3f18}
+body.sD .left{isolation:isolate}
+body.sD .btn.play{background:linear-gradient(#f3c24a,#d39a22);color:#3b1f08;text-shadow:none}
+body.sD .btn.play small{color:#5a3519}
+body.sD .join input{border:4px solid #b48b45;border-radius:12px}
+</style>
+<style id="styleE">
+/* E: treasure-chest wood with iron bands and gold studs */
+body.sE .btn{background:linear-gradient(90deg,#2b2d31 0 10px,transparent 10px calc(100% - 10px),#2b2d31 calc(100% - 10px)),repeating-linear-gradient(90deg,#5a3519 0 38px,#4c2c15 38px 40px);border:2px solid #1c1d20;border-radius:6px;padding-left:22px;padding-right:22px;position:relative;box-shadow:0 6px 0 #1c1d20,0 10px 18px rgba(0,0,0,.45)}
+body.sE .btn::before,body.sE .btn::after{content:'';position:absolute;left:2px;width:6px;height:6px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#b8862a);top:8px;box-shadow:0 0 0 1px #3b2414,0 calc(100% + 0px) 0 0 transparent}
+body.sE .btn::after{left:auto;right:2px}
+body.sE .btn.play{background:linear-gradient(90deg,#2b2d31 0 10px,transparent 10px calc(100% - 10px),#2b2d31 calc(100% - 10px)),linear-gradient(#ffd75e,#e0a428);color:#3b1f08;text-shadow:none}
+body.sE .btn.play small{color:#5a3519}
+body.sE .btn .ic{filter:drop-shadow(0 0 4px rgba(255,210,90,.6))}
+body.sE .join input{border:2px solid #1c1d20;border-radius:6px;box-shadow:inset 0 0 0 3px #2b2d31}
+</style>
+<style id="styleF">
+/* F: canvas sail banners with swallowtail flag ends */
+body.sF .btn{background:linear-gradient(180deg,#fbf5e6,#e9dfc6);color:#2a2f3a;text-shadow:none;border:none;border-radius:0;clip-path:polygon(0 0,100% 0,calc(100% - 16px) 50%,100% 100%,0 100%,16px 50%);padding-left:30px;padding-right:30px;box-shadow:none;filter:drop-shadow(0 6px 8px rgba(0,0,0,.45));position:relative}
+body.sF .btn::after{content:'';position:absolute;left:0;right:0;top:0;height:6px;background:#2f6fe0}
+body.sF .btn small{color:#5a6273;opacity:1}
+body.sF .btn.play{background:linear-gradient(180deg,#2f6fe0,#1f4fb0);color:#fff;filter:drop-shadow(0 8px 10px rgba(0,0,0,.5))}
+body.sF .btn.play::after{background:#f2bf45}
+body.sF .btn.play small{color:#cfe0ff}
+body.sF .small .btn,body.sF .join .btn{justify-content:center}
+body.sF .join input{border-radius:0;border:none;box-shadow:0 0 0 2px #e9dfc6}
+</style>
+<style id="styleG">
+/* G: riveted brass plates */
+body.sG .btn{background:linear-gradient(160deg,#f3d48a,#c99a3c 40%,#a87a26 60%,#e2bd68);color:#3b2410;text-shadow:0 1px 0 rgba(255,240,200,.6);border:2px solid #6b4a16;border-radius:10px;position:relative;box-shadow:inset 0 2px 0 rgba(255,250,220,.6),inset 0 -3px 0 rgba(90,60,10,.4),0 6px 0 #5a3c10,0 10px 18px rgba(0,0,0,.45)}
+body.sG .btn::before,body.sG .btn::after{content:'';position:absolute;top:6px;width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3c4,#8a6420);box-shadow:0 0 0 1px #5a3c10,0 calc(100% - 0px) 0 0 transparent}
+body.sG .btn::before{left:6px}body.sG .btn::after{right:6px}
+body.sG .btn small{color:#5a3c10;opacity:1}
+body.sG .btn.play{background:linear-gradient(160deg,#2a5f8a,#173f61 50%,#1e5078);color:#ffe7a8;text-shadow:0 2px 3px rgba(0,0,0,.5);border-color:#c99a3c}
+body.sG .btn.play small{color:#cde3f5}
+body.sG .join input{border:2px solid #6b4a16;background:#f6e7c0}
+</style>
+<style id="styleH">
+/* H: torn treasure-map paper with a dashed red route */
+body.sH .btn{background:radial-gradient(ellipse at 30% 40%,#f3e2b8,#e2c993 70%,#c9a964);color:#4a2a10;text-shadow:none;border:none;border-radius:3px;clip-path:polygon(0 4%,6% 0,20% 3%,38% 0,55% 4%,72% 1%,88% 4%,100% 0,99% 30%,100% 62%,98% 100%,80% 96%,62% 100%,44% 97%,26% 100%,10% 96%,0 100%,2% 64%,0 32%);box-shadow:none;filter:drop-shadow(0 6px 8px rgba(0,0,0,.5));position:relative}
+body.sH .btn::after{content:'';position:absolute;left:14px;right:14px;bottom:7px;border-bottom:2px dashed #b3261e;opacity:.7}
+body.sH .btn small{color:#7a4a20;opacity:1}
+body.sH .btn.play::before{content:'✕';position:absolute;right:22px;top:50%;transform:translateY(-50%);font-size:44px;color:#b3261e;font-weight:700}
+body.sH .btn.play{background:radial-gradient(ellipse at 30% 40%,#fff0c8,#efd69a 70%,#d6b26a)}
+body.sH .join input{border:none;border-radius:3px;background:#f3e2b8;box-shadow:0 0 0 2px #c9a964}
+</style>
 <script>document.addEventListener('DOMContentLoaded',()=>{const v=new URLSearchParams(location.search).get('style');if(v)document.body.classList.add('s'+v);});</script>
 </head><body>
 <div id="bg"></div><div class="shade"></div>
