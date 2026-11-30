@@ -21,19 +21,15 @@ export const SHIP_NAMES = ['Blue', 'Red', 'Green', 'Gold', 'Purple', 'Orange'];
 // ---- cannons ----
 export const CANNON_SPEED = 34;
 export const GRAVITY_BALL = 12;
-export const RELOAD = 7.0;
 export const YAW_LIMIT = 1.2;
 export const PITCH_MIN = -0.14, PITCH_MAX = 0.6;
-export const BLAST_HARD = 1.4;     // blocks this close to an impact take 2 damage
 export const BLAST_SOFT = 2.1;      // blocks this close take 1 damage
 export const BLAST_PUSH = 2.8;      // pirates this close get knocked back
 export const BLAST_PUSH_SPEED = 10;
 export const GEAR_BLAST = 1.1;      // gear this close to a cannonball impact is hit
 
-export const CANNON_DMG = 6;        // block damage right where a cannonball lands (less further out)
 export const GEAR_HP = { cannon: 10, pcannon: 20, barrel: 8, rack: 8, platform: 8, mast: 10 };
 export const GEAR_HIT = 6;          // gear damage from a direct cannonball hit
-export const BULLET_BLOCK_DMG = 1;  // a musket or flintlock ball chips one point off a block
 
 // ---- player cannon ----
 export const LAUNCH_SPEED = 25;
@@ -56,9 +52,9 @@ export const REACH = 1.9;           // how close you need to be to use things
 // ---- guns ----
 // spread is how wide shots go from the hip; aimSpread is with right-click held; zoom is the field of view when aiming
 export const GUNS = {
-  musket:      { name: 'Musket',      pellets: 1, spread: 0.03,  aimSpread: 0.002, range: 110, damage: 75, reload: 3.0, zoom: 22, scope: true, blockChance: 1 },
-  blunderbuss: { name: 'Blunderbuss', pellets: 7, spread: 0.10,  aimSpread: 0.075, range: 18,  damage: 18, reload: 2.4, zoom: 62, blockChance: 0.3 },
-  flintlock:   { name: 'Flintlock',   pellets: 1, spread: 0.025, aimSpread: 0.01,  range: 40,  damage: 40, reload: 1.6, zoom: 55, blockChance: 1 },
+  musket:      { name: 'Musket',      pellets: 1, spread: 0.03,  aimSpread: 0.002, range: 110, damage: 75, reload: 3.0, zoom: 22, scope: true, blockChance: 1, blockDmg: 3 },   // 2 shots break a hull block
+  blunderbuss: { name: 'Blunderbuss', pellets: 7, spread: 0.10,  aimSpread: 0.075, range: 18,  damage: 18, reload: 2.4, zoom: 62, blockChance: 1, blockDmg: 1 },   // 7 pellets: one blast up close breaks a hull block
+  flintlock:   { name: 'Flintlock',   pellets: 1, spread: 0.025, aimSpread: 0.01,  range: 40,  damage: 40, reload: 1.6, zoom: 55, blockChance: 1, blockDmg: 2 },   // 3 shots break a hull block
 };
 
 // ---- planks ----

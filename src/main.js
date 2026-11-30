@@ -266,7 +266,13 @@ function refreshAccount() {
   $('statGrid').innerHTML = [['Doubloons', account.doubloons], ['Games', s.matches], ['Wins', s.wins], ['Knockouts', s.knockouts], ['Planks', s.planks]].map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('');
   $('codeMsg').textContent = '';
 }
-$('nameInput').addEventListener('input', e => { account.name = e.target.value.replace(/[^\w '\-]/g, '').slice(0, 16) || 'Pirate'; A.saveAccount(account); });
+// letters, numbers, spaces, ' and - only; what's typed is cleaned in the box itself, and a blank name becomes "Pirate"
+$('nameInput').addEventListener('input', e => {
+  const el = e.target, clean = el.value.replace(/[^\w '\-]/g, '').replace(/^\s+/, '').replace(/\s{2,}/g, ' ').slice(0, 16);
+  if (clean !== el.value) el.value = clean;
+  account.name = clean.trim() || 'Pirate'; A.saveAccount(account);
+});
+$('nameInput').addEventListener('blur', e => { e.target.value = account.name; });
 $('diceBtn').addEventListener('click', () => { account.name = A.randomName(); A.saveAccount(account); refreshAccount(); });
 $('dlBtn').addEventListener('click', () => A.downloadCode(account));
 $('loadBtn').addEventListener('click', () => {
@@ -568,7 +574,7 @@ class Game {
     const t = m.t;
     for (const v of this.views) v.update(t);
     this.updateCamera(dt);
-    this.pirates.update(t, p && p.alive && !p.flying ? p.id : -1, W.camera.position);
+    this.pirates.update(t, p && p.alive && !p.flying ? p.id : -1, W.camera.position, p ? p.home : null);
     this.kegs.update(t);
     for (const s of m.ships) if (s.keg.state === 'lit') this.fx.sparks(s.keg.ship.toWorld(new THREE.Vector3(s.keg.pos.x + 0.2, s.keg.pos.y + 0.9, s.keg.pos.z)));
     this.updateGuide(t);
@@ -754,7 +760,7 @@ class Game {
         case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
         case 'repair': audio.knock(e.pos); fx.dust(e.pos); if (p && e.id === p.id) this.toast('Patched up!'); break;
         case 'rack': if (p && e.id === p.id) this.toast(`Picked up the ${C.GUNS[e.gun].name}`); break;
-        case 'denied': if (p && e.id === p.id) this.toast('The player cannon is still cooling down'); break;
+        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : 'The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
         case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
         case 'over': audio.bell(1); break;

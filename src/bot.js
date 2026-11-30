@@ -62,7 +62,8 @@ function findPath(ship, from, goal, maxNodes = 6000) {
     const [i, j, k] = g.ijk(cur);
     if (goal(i, j, k)) { found = cur; break; }
     for (const [di, dk] of DIRS) {
-      for (const dj of [0, 1, -1]) {
+      // walk level, step up one block, or drop down off a ledge (up to four blocks, e.g. off the quarterdeck)
+      for (const dj of [0, 1, -1, -2, -3, -4]) {
         const ni = i + di, nj = j + dj, nk = k + dk;
         if (!g.inGrid(ni, nj, nk)) continue;
         const n = g.idx(ni, nj, nk);
@@ -91,6 +92,8 @@ function solveArc(from, to, v, g, high = false) {
   const pitch = Math.atan((v * v + (high ? 1 : -1) * Math.sqrt(disc)) / (g * x));
   return V().set(d.x / x * Math.cos(pitch), Math.sin(pitch), d.z / x * Math.cos(pitch));
 }
+
+const pc0Ready = pc => !pc.broken && !pc.occupant && pc.cooldown <= 0;
 
 // ---------------- brains ----------------
 class Brain {
@@ -174,6 +177,7 @@ export class BotDirector {
     const kegReady = s.keg.state === 'stored' || (s.keg.state === 'placed' && s.keg.ship === s);
     const pcReady = !s.pcannon.broken && s.pcannon.cooldown < 3;
     let raidSent = raiders.length > 0;
+    let assaultSent = home.some(p => p.brain.role === 'raid' && p.brain.assault && p.ship === s);
     // one musket bot climbs the crow's nest to snipe, if there are hands to spare
     const nest = s.masts.find(mm => mm.nestY && !mm.broken);
     let sniper = rest.find(p => p.brain.role === 'snipe');
@@ -185,10 +189,17 @@ export class BotDirector {
         raidSent = true;
         const targets = m.ships.filter(x => x !== s && !x.out);
         p.brain.raidShip = targets.sort((a, b) => b.health - a.health)[0] || null;
-        if (p.brain.raidShip) { p.brain.set('raid'); continue; }
+        if (p.brain.raidShip) { p.brain.assault = false; p.brain.set('raid'); continue; }
       }
-      if (holes && p.brain.role !== 'raid') p.brain.set('repair');
-      else if (p.brain.role !== 'raid' || !kegReady) p.brain.set('guard');
+      if (holes && p.brain.role !== 'raid') { p.brain.set('repair'); continue; }
+      if (p.brain.role === 'raid' && (kegReady || p.brain.assault)) continue;
+      // no cannons left to man and nothing to patch: fly across and fight on their deck instead of standing about
+      if (!guns.length && pcReady && !assaultSent && m.time > 15) {
+        const targets = m.ships.filter(x => x !== s && !x.out);
+        p.brain.raidShip = targets.sort((a, b) => a.health - b.health)[0] || null;
+        if (p.brain.raidShip) { assaultSent = true; p.brain.assault = true; p.brain.set('raid'); continue; }
+      }
+      p.brain.assault = false; p.brain.set('guard');
     }
   }
 
@@ -196,7 +207,8 @@ export class BotDirector {
   goTo(p, br, dt, goal, key) {
     br.pathT -= dt;
     if (!br.path || br.pathT <= 0 || br.pathKey !== key) {
-      br.path = findPath(p.ship, p.pos, goal) || [];
+      const found = findPath(p.ship, p.pos, goal);
+      br.noPath = !found; br.path = found || [];
       br.pathT = 1.6; br.pathKey = key;
     }
     return this.walk(p, br, dt);
@@ -214,8 +226,13 @@ export class BotDirector {
     let diffA = Math.atan2(dx, dz) - p.yaw; diffA = Math.atan2(Math.sin(diffA), Math.cos(diffA));
     p.input.mz = Math.abs(diffA) < 1.1 ? Math.min(1, d * 2 + 0.35) : 0.15;
     br.stuckT += dt;
+    if (br.side > 0) { br.side -= dt; p.input.mx = br.sideDir; p.input.mz = 0.4; }
     if (br.stuckT > 0.7) {
-      if (p.pos.distanceTo(br.last) < 0.15) { p.input.jump = true; br.path = null; }
+      if (p.pos.distanceTo(br.last) < 0.15) {
+        br.stuckN = (br.stuckN || 0) + 1;
+        if (br.stuckN % 3 === 0) { br.side = 0.6; br.sideDir = Math.random() < 0.5 ? -1 : 1; if (br.path && br.path.length > 1) br.path.shift(); }
+        else { p.input.jump = true; br.path = null; }
+      } else br.stuckN = 0;
       br.last.copy(p.pos); br.stuckT = 0;
     }
     return false;
@@ -225,16 +242,16 @@ export class BotDirector {
     let d = yaw - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     p.input.dyaw = THREE.MathUtils.clamp(d, -dt * rate, dt * rate);
   }
-  press(p, br) { if (br.useCool <= 0) { p.input.use = true; br.useCool = 0.4; } }
+  press(p, br, want = null) { if (br.useCool <= 0) { p.input.use = true; p.useWant = want; br.useCool = 0.4; } }
 
   // ---------- jobs ----------
   gunner(p, br, dt, diff) {
     const m = this.match, c = br.job;
     if (!c || c.broken) { br.set('guard'); return; }
-    if (p.manning && p.manning !== c) { this.press(p, br); return; }
+    if ((p.manning && p.manning !== c) || p.inPC || p.inNest) { this.press(p, br); return; }
     if (p.manning === c) { this.aimCannon(p, br, c, dt, diff); return; }
     if (c.manner && c.manner !== p) { br.set('guard'); return; }
-    if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < 1.85 && Math.abs(p.pos.y - c.pos.y) < 0.6) { this.press(p, br); return; }
+    if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < 1.85 && Math.abs(p.pos.y - c.pos.y) < 0.6) { this.press(p, br, c); return; }
     const g = p.ship.grid;
     // any bit of deck close enough to grab the cannon (the spot right behind it can be the stair opening)
     this.goTo(p, br, dt, (i, j, k) => j === DECK_J && Math.hypot(g.colX(i) - c.pos.x, g.colZ(k) - c.pos.z) < 1.7, 'gun' + c.n);
@@ -308,14 +325,19 @@ export class BotDirector {
     if (p.planks === 0) {
       const barrels = s.barrels.filter(b => !b.broken);
       if (!barrels.length) { br.set('guard'); return; }
-      const b = barrels.sort((a, c) => a.pos.distanceTo(p.pos) - c.pos.distanceTo(p.pos))[0];
-      if (Math.hypot(p.pos.x - b.pos.x, p.pos.z - b.pos.z) < 1.5 && Math.abs(p.pos.y - b.pos.y) < 0.8) { this.press(p, br); return; }
+      barrels.sort((a, c) => a.pos.distanceTo(p.pos) - c.pos.distanceTo(p.pos));
+      if (br.noPath && br.pathKey && br.pathKey.startsWith('barrel') && barrels.length > 1 && m.time - (br.flipAt || 0) > 2) { br.barrelFlip = !br.barrelFlip; br.flipAt = m.time; br.path = null; }
+      const b = barrels[br.barrelFlip && barrels.length > 1 ? 1 : 0];
+      if (Math.hypot(p.pos.x - b.pos.x, p.pos.z - b.pos.z) < 1.8 && Math.abs(p.pos.y - b.pos.y) < 0.8) { this.press(p, br, b); return; }
       const g = s.grid, bi = Math.floor((b.pos.x + g.nx * CELL / 2) / CELL), bk = Math.floor((b.pos.z + g.nz * CELL / 2) / CELL);
       this.goTo(p, br, dt, (i, j, k) => j === 0 && Math.abs(i - bi) <= 2 && Math.abs(k - bk) <= 2 && !(i === bi && k === bk), 'barrel' + bi);
       return;
     }
     // find a hole to cover
-    if (!br.hole || this.covered(s, br.hole)) br.hole = this.pickHole(p, s);
+    if (!br.skip) br.skip = new Map();
+    for (const [n, t] of br.skip) if (m.time > t) br.skip.delete(n);
+    if (br.hole && br.pathKey === 'hole' + br.hole.n && br.noPath) { br.skip.set(br.hole.n, m.time + 20); br.hole = null; }
+    if (!br.hole || this.covered(s, br.hole)) br.hole = this.pickHole(p, s, br.skip);
     if (!br.hole) { br.set('guard'); return; }
     const h = br.hole;
     const eye = V().set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
@@ -343,12 +365,12 @@ export class BotDirector {
     return !!this.match.plankAt(s, h.c, 0.1) || g.hp[h.n] > 0;
   }
 
-  pickHole(p, s) {
+  pickHole(p, s, skip = null) {
     const g = s.grid, m = this.match;
     let best = null, bs = Infinity;
     const c3 = V();
     for (const n of g.cells) {
-      if (!g.counts(n)) continue;
+      if (!g.counts(n) || (skip && skip.has(n))) continue;
       if (g.hp[n]) {
         // badly cracked: one plank makes it good as new
         if (g.hp[n] > g.maxHp(n) * C.REPAIR_AT * 0.75) continue;
@@ -409,9 +431,9 @@ export class BotDirector {
         } else { p.input.alt = true; br.hold = 0; }
         return;
       }
-      br.set('board'); return;
+      br.assault = false; br.set('board'); return;
     }
-    if (p.manning) { this.press(p, br); return; }
+    if (p.manning || p.inNest) { this.press(p, br); return; }
     if (p.inPC) {
       // aim at the middle of the enemy deck and go
       const pc = p.inPC;
@@ -425,11 +447,28 @@ export class BotDirector {
         const hi = solveArc(mouth, aimAt, C.LAUNCH_SPEED, C.GRAVITY_BALL, true);
         if (hi) { const d2 = s.dirToLocal(hi); yaw = Math.atan2(d2.x, d2.z); pitch = Math.asin(d2.y); }
       }
+      // out of reach of this cannon's swing: get out and leave the keg for later
+      if (Math.abs(yaw) > C.PC_YAW_LIMIT + 0.05) { this.press(p, br); br.set('guard'); return; }
+      yaw = THREE.MathUtils.clamp(yaw, -C.PC_YAW_LIMIT, C.PC_YAW_LIMIT);
+      pitch = THREE.MathUtils.clamp(pitch, C.PC_PITCH_MIN, C.PC_PITCH_MAX);
       const step = diff.aimSpeed * dt;
       p.input.dyaw = THREE.MathUtils.clamp(yaw - pc.yaw, -step, step);
       p.input.dpitch = THREE.MathUtils.clamp(pitch - pc.pitch, -step, step);
-      if (Math.abs(yaw - pc.yaw) < 0.02 && Math.abs(pitch - pc.pitch) < 0.02 && pc.cooldown <= 0) p.input.fire = true;
+      br.pcT = (br.pcT || 0) + dt;
+      const lined = Math.abs(yaw - pc.yaw) < 0.02 && Math.abs(pitch - pc.pitch) < 0.02;
+      if ((lined || br.pcT > 6) && pc.cooldown <= 0) { p.input.fire = true; br.pcT = 0; }
       return;
+    }
+    if (!p.keg && br.assault) {
+      // no keg needed: just get in the player cannon and go fight on their deck
+      if (pc0Ready(s.pcannon)) {
+        const pc = s.pcannon;
+        if (Math.hypot(pc.pos.x - p.pos.x, pc.pos.z - p.pos.z) < 1.7 && Math.abs(pc.pos.y - p.pos.y) < 0.8) { this.press(p, br, pc); return; }
+        const g = s.grid, ci = Math.floor((pc.pos.x + g.nx * CELL / 2) / CELL), ck = Math.floor((pc.pos.z + g.nz * CELL / 2) / CELL);
+        this.goTo(p, br, dt, (i, j, k) => Math.hypot(i - ci, k - ck) < 3.2 && Math.hypot(i - ci, k - ck) > 1.8 && j >= DECK_J, 'pc');
+        return;
+      }
+      br.assault = false; br.set('guard'); return;
     }
     if (!p.keg) {
       const k = s.keg;
@@ -441,11 +480,13 @@ export class BotDirector {
     }
     // carry the keg to the player cannon
     const pc = s.pcannon;
-    if (pc.broken) { m.dropKeg(p); br.set('guard'); return; }
+    br.kegT = (br.kegT || 0) + dt;
+    if (pc.broken || br.kegT > 30) { m.dropKeg(p); br.kegT = 0; br.set('guard'); return; }
     if (Math.hypot(pc.pos.x - p.pos.x, pc.pos.z - p.pos.z) < 1.7 && Math.abs(pc.pos.y - p.pos.y) < 0.8) {
       if (pc.cooldown <= 0 && !pc.occupant) {
         // getting in with the keg: E would drop it, so the bot climbs in directly
-        pc.occupant = p; p.inPC = pc; pc.yaw = 0; pc.pitch = 0.6;
+        pc.occupant = p; p.inPC = pc; pc.yaw = 0; pc.pitch = 0.6; br.kegT = 0; br.pcT = 0;
+        m.emit({ type: 'enterPC', id: p.id });
       }
       return;
     }
@@ -504,6 +545,13 @@ export class BotDirector {
     // wander to a lookout spot on deck and keep an eye out
     const g = p.ship.grid;
     const spot = (p.id * 7) % Math.max(1, g.nx - 12) + 6;
+    if ((br.pathKey === 'guard' + spot || br.pathKey === 'guardAny') && br.noPath) {
+      // the lookout spot can't be reached (stairs or deck smashed): any bit of deck will do,
+      // and if there's none of that either, wander somewhere else instead of jumping on the spot
+      if (br.pathKey === 'guardAny') { br.wander = (br.wander || 0) + 1; this.goTo(p, br, dt, (i, j, k) => Math.abs(i - ((br.wander * 13) % g.nx)) < 3, 'wander' + (br.wander % 4)); return; }
+      this.goTo(p, br, dt, (i, j, k) => j >= DECK_J, 'guardAny');
+      return;
+    }
     this.goTo(p, br, dt, (i, j, k) => j >= DECK_J && Math.abs(i - spot) <= 2 && k > g.nz / 2 - 2 && k < g.nz - 2, 'guard' + spot);
   }
 

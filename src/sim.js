@@ -288,15 +288,20 @@ export class Match {
   spawn(p) {
     const plats = p.home.intactPlatforms();
     if (!plats.length) return false;
-    const pl = plats[(Math.random() * plats.length) | 0];
+    // the platform with the fewest of our crew standing on it
+    const crowd = pl => this.pirates.filter(q => q !== p && q.alive && q.ship === p.home && q.pos.distanceTo(pl.pos) < 1.2).length;
+    const least = Math.min(...plats.map(crowd));
+    const free = plats.filter(pl => crowd(pl) === least);
+    const pl = free[(Math.random() * free.length) | 0];
     p.ship = p.home;
     p.pos.copy(pl.pos).add(tA.set((Math.random() - 0.5) * 0.3, 0.16, (Math.random() - 0.5) * 0.3));
-    // if something's in the way, shuffle to a clear spot that still has floor under it
-    if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z)) {
+    // if something (or someone) is in the way, shuffle to a clear spot that still has floor under it
+    const crowded = () => this.pirates.some(q => q !== p && q.alive && q.ship === p.home && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 0.6 && Math.abs(q.pos.y - p.pos.y) < 1.5);
+    if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z) || crowded()) {
       const base = p.pos.clone();
-      for (let n = 0; n < 30; n++) {
-        p.pos.copy(base).add(tA.set((Math.random() - 0.5) * 1.2, 0, (Math.random() - 0.5) * 1.2));
-        if (!this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z) && p.ship.grid.solidAt(p.pos.x, p.pos.y - 0.3, p.pos.z)) break;
+      for (let n = 0; n < 40; n++) {
+        p.pos.copy(base).add(tA.set((Math.random() - 0.5) * 1.6, 0, (Math.random() - 0.5) * 1.6));
+        if (!this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z) && p.ship.grid.solidAt(p.pos.x, p.pos.y - 0.3, p.pos.z) && !crowded()) break;
         p.pos.copy(base);
       }
     }
@@ -346,7 +351,7 @@ export class Match {
     inp.slot = 0;
     if (p.edge('use')) this.use(p);
     const altEdge = p.edge('alt');
-    if (p.keg && altEdge && !frozen) this.lightKeg(p);
+    if (p.keg && altEdge && !frozen && !p.inPC) this.lightKeg(p);
     else if (inp.alt && !p.keg) this.tryDefuse(p, dt);
     else p.defuseT = 0;
     if (p.edge('place') && !frozen) this.placePlank(p);
@@ -395,7 +400,8 @@ export class Match {
       return { kind: 'dropKeg' };
     }
     let best = null, bd = C.REACH;
-    const consider = (thing, kind, d) => { if (d < bd) { bd = d; best = { thing, kind }; } };
+    // a bot can say which thing it's after, so a nearby player cannon doesn't steal the press
+    const consider = (thing, kind, d) => { if (thing === p.useWant) d -= 5; if (d < bd) { bd = d; best = { thing, kind }; } };
     const hd = o => Math.hypot(o.x - p.pos.x, o.z - p.pos.z);
     const level = o => Math.abs(o.y - p.pos.y) < 1.3;
     for (const g of s.gear) {
@@ -404,7 +410,7 @@ export class Match {
       if (g.kind === 'pcannon' && !g.occupant) consider(g, 'pcannon', hd(g.pos) - 0.5);
       if (g.kind === 'barrel') consider(g, 'barrel', hd(g.pos));
       if (g.kind === 'rack') consider(g, 'rack', hd(g.pos));
-      if (g.kind === 'mast' && g.nestY && Math.abs(p.pos.y - (DECK_J + 1) * CELL) < 0.6) consider(g, 'mast', hd(g.pos) + 0.2);
+      if (g.kind === 'mast' && g.nestY && Math.abs(p.pos.y - (DECK_J + 1) * CELL) < 0.6 && !this.pirates.some(q => q.inNest === g)) consider(g, 'mast', hd(g.pos) + 0.2);
     }
     for (const sh of this.ships) {
       const k = sh.keg;
@@ -432,7 +438,9 @@ export class Match {
       case 'rack':
         p.primary = p.primary === 'musket' ? 'blunderbuss' : 'musket'; p.slot = 'primary';
         this.emit({ type: 'rack', id: p.id, gun: p.primary }); break;
-      case 'mast': p.inNest = t; this.emit({ type: 'climb', id: p.id }); break;
+      case 'mast':
+        if (this.pirates.some(q => q.inNest === t)) { this.emit({ type: 'denied', id: p.id, why: 'nest' }); break; }
+        p.inNest = t; this.emit({ type: 'climb', id: p.id }); break;
       case 'keg': t.state = 'carried'; t.carrier = p; p.keg = t; this.emit({ type: 'kegPickup', id: p.id, ship: t.home.id }); break;
     }
   }
@@ -695,7 +703,7 @@ export class Match {
       }
       else if (hit.block && hit.block.ship !== p.home && Math.random() < gun.blockChance) {
         const { ship, n } = hit.block;
-        if (ship.grid.damage(n, C.BULLET_BLOCK_DMG)) {
+        if (ship.grid.damage(n, gun.blockDmg)) {
           const [i, j, k] = ship.grid.ijk(n);
           const broken = [{ n, type: ship.grid.type[n], pos: ship.toWorld(ship.grid.center(i, j, k, V())) }];
           for (const m of ship.grid.looseBlocks()) { const [a, b2, c] = ship.grid.ijk(m); broken.push({ n: m, type: ship.grid.type[m], pos: ship.toWorld(ship.grid.center(a, b2, c, V())), loose: true }); }
@@ -872,14 +880,15 @@ export class Match {
     }
   }
 
-  explodeKeg(k) {
+  explodeKeg(k, setOffBy = null) {
     if (k.state === 'gone') return;
     const s = k.ship;
     if (k.carrier) { k.carrier.keg = null; }
     k.state = 'gone'; k.carrier = null;
     const lp = k.pos.clone().add(tA.set(0, 0.4, 0));
     const wpos = s.toWorld(lp);
-    const by = k.lighter;
+    // a keg someone lit belongs to them; one set off by a cannonball belongs to the shooter
+    const by = k.lighter || setOffBy;
     const broken = this.blast(s, lp, C.KEG_RADIUS, by, 16);
     for (const g of s.gear) if (!g.broken && g.pos.distanceTo(lp) < C.KEG_RADIUS + 0.6) this.breakGear(g, by);
     this.removePlanks(s, lp, C.KEG_RADIUS);
@@ -1000,7 +1009,7 @@ export class Match {
   impact(s, hit, ball) {
     const lp = hit.local, shooter = ball.owner;
     if (shooter && shooter.home !== s) shooter.stats.hits++;
-    if (hit.keg) { this.explodeKeg(hit.keg); }
+    if (hit.keg) { this.explodeKeg(hit.keg, shooter); }
     const broken = this.blast(s, lp, C.BLAST_SOFT, shooter, this.layout.dmg);
     this.removePlanks(s, lp, C.BLAST_SOFT * 0.9);
     for (const g of s.gear) {
@@ -1012,7 +1021,7 @@ export class Match {
       if (dmg) { g.hp -= dmg; if (g.hp <= 0) this.breakGear(g, shooter); }
     }
     const k = s.keg;
-    if (k.ship === s && (k.state === 'stored' || k.state === 'placed' || k.state === 'lit') && k.pos.distanceTo(lp) < 1.0) this.explodeKeg(k);
+    if (k.ship === s && (k.state === 'stored' || k.state === 'placed' || k.state === 'lit') && k.pos.distanceTo(lp) < 1.0) this.explodeKeg(k, shooter);
     for (const p of this.pirates) {
       if (!p.alive || p.ship !== s || p.flying) continue;
       const centre = tA.set(p.pos.x, p.pos.y + 0.9, p.pos.z);

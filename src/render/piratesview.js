@@ -84,7 +84,8 @@ export class PiratesView {
     return v;
   }
 
-  update(t, localId, camPos) {
+  // myHome: the local player's ship. Only your own crew get name tags, so tags never give away where enemies hide.
+  update(t, localId, camPos, myHome = null) {
     const m = this.match, q = new THREE.Quaternion();
     for (const p of m.pirates) {
       const v = this.views[p.id];
@@ -115,7 +116,7 @@ export class PiratesView {
       else { v.armR.rotation.x = -1.3 - p.pitch * 0.8; v.armL.rotation.x = -sw * 0.8; }
       const d = camPos.distanceTo(wp);
       if (d < 1.0) { v.g.visible = false; continue; }   // don't fill the screen with someone standing in your face
-      v.tag.visible = d < 50;
+      v.tag.visible = d < 50 && !!myHome && p.home === myHome;
       const sc = THREE.MathUtils.clamp(d / 14, 0.7, 2.4);
       v.tag.scale.set(1.6 * sc, 0.4 * sc, 1);
     }

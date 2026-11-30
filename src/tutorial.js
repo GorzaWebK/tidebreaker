@@ -15,9 +15,9 @@ const STEPS = [
     done: (t, p) => p.planks > 0 || p.stats.planks > t.start.planks },
   { title: 'Patch your ship', hint: 'Some of your blocks are cracked. Look at one (it gets a green outline) and press <kbd>R</kbd> to fix it. You can also put a plank down anywhere to cover a hole.',
     done: (t, p) => p.stats.planks > t.start.planks },
-  { title: 'Pick up your keg', hint: 'Every ship has one powder keg for the whole game. Find yours on the deck: when you are next to it, the bottom of the screen says <kbd>E</kbd> pick up the keg.',
+  { title: 'Pick up your keg', hint: 'Every ship has one powder keg for the whole game. It starts in the hold, below deck: when you are next to it, the bottom of the screen says <kbd>E</kbd> pick up the keg.',
     done: (t, p) => !!p.keg || t.launched },
-  { title: 'Get in the player cannon', hint: 'Carry the keg to the big brass player cannon at the back of your ship and press <kbd>E</kbd> to climb in.',
+  { title: 'Get in the player cannon', hint: 'Carry the keg to the big brass player cannon at the front of your ship and press <kbd>E</kbd> to climb in.',
     done: (t, p) => !!p.inPC || t.launched },
   { title: 'Launch yourself', hint: 'Aim at the Red ship and <b>left click</b>. Wheee.',
     done: (t, p) => t.launched && !p.flying },
@@ -32,6 +32,8 @@ export class Tutorial {
     this.step = 0; this.walked = 0; this.cannonHits = 0; this.launched = false; this.boomed = false;
     this.start = { hits: p.stats.hits, planks: p.stats.planks };
     this.last = null;
+    // remember where the keg lives, so a lost one can be put back
+    this.kegHome = p.home.keg.pos.clone();
     // crack a few blocks on our ship so there's something to fix
     const g = p.home.grid;
     let n = 0;
@@ -55,6 +57,17 @@ export class Tutorial {
     if (p.alive && !p.manning && !p.inPC && !p.flying) {
       if (this.last && this.last.ship === p.ship) this.walked += Math.hypot(p.pos.x - this.last.x, p.pos.z - this.last.z);
       this.last = { ship: p.ship, x: p.pos.x, z: p.pos.z };
+    }
+    // the keg sank or blew up without counting (each ship only gets one): put a new one in the hold
+    // and go back to the keg steps, so the tutorial can always be finished
+    const k = p.home.keg;
+    if (this.step >= 6 && !this.boomed && k.state === 'gone') {
+      Object.assign(k, { state: 'stored', ship: p.home, carrier: null, fuse: 0, lighter: null });
+      k.pos.copy(this.kegHome); k.vel.set(0, 0, 0);
+      if (p.keg === k) p.keg = null;
+      this.step = 6; this.launched = false;
+      this.render(); this.game.toast('Lost the keg! A new one is waiting in the hold.');
+      return;
     }
     let moved = false;
     while (this.step < STEPS.length && STEPS[this.step].done(this, p)) { this.step++; moved = true; }
