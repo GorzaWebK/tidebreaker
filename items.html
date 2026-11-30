@@ -1,0 +1,93 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker items</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1c1008}
+#bg,#fg{position:fixed;inset:0;display:block}
+#fg{pointer-events:none}
+.ui{position:fixed;inset:0;font-family:'Barlow Condensed',sans-serif;color:#2c1608;pointer-events:none}
+h1{position:absolute;left:40px;top:18px;margin:0;font-family:'Pirata One',serif;font-weight:400;font-size:62px;color:#f2bf45;text-shadow:0 4px 0 #7a4a12,0 8px 18px rgba(0,0,0,.55);transform:rotate(-1.5deg)}
+.grid{position:absolute;left:40px;right:40px;top:104px;bottom:24px;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;gap:18px}
+.cell{position:relative;display:flex;flex-direction:column;justify-content:flex-end}
+.slot{flex:1}
+.board{background:var(--wood);background-size:260px 70px;border-radius:3px;box-shadow:inset 0 2px 0 rgba(255,230,180,.22),inset 0 -3px 0 rgba(0,0,0,.22),0 5px 0 rgba(30,15,5,.75),0 8px 12px rgba(0,0,0,.35);padding:7px 14px 9px;position:relative}
+.board .nm{font-family:'Pirata One',serif;font-size:26px;line-height:1}
+.board p{margin:3px 0 0;font-size:16px;font-weight:600;line-height:1.2}
+.cell:nth-child(odd) .board{transform:rotate(-.6deg)}.cell:nth-child(even) .board{transform:rotate(.5deg)}
+</style></head><body>
+<canvas id="bg"></canvas><canvas id="fg"></canvas>
+<div class="ui">
+  <h1>Gear on board</h1>
+  <div class="grid">
+    <div class="cell"><div class="slot" data-item="keg"></div><div class="board"><div class="nm">Powder keg</div><p>One per ship. Light it on an enemy ship: 5 seconds, then a huge blast.</p></div></div>
+    <div class="cell"><div class="slot" data-item="pcannon"></div><div class="board"><div class="nm">Player cannon</div><p>Climb the ladder, aim, launch yourself across. The dial shows the 20s cooldown.</p></div></div>
+    <div class="cell"><div class="slot" data-item="rack"></div><div class="board"><div class="nm">Weapon rack</div><p>Swap between musket and blunderbuss. Gone for good if it's blown up.</p></div></div>
+    <div class="cell"><div class="slot" data-item="spawn"></div><div class="board"><div class="nm">Respawn platform</div><p>Four per ship, in the team colour. Come back here after 3 seconds.</p></div></div>
+    <div class="cell"><div class="slot" data-item="barrel"></div><div class="board"><div class="nm">Plank barrel</div><p>Below deck. Grab 2 planks at a time, carry up to 4.</p></div></div>
+    <div class="cell"><div class="slot" data-item="musket"></div><div class="board"><div class="nm">Musket</div><p>Primary. Long range, one big shot, slow reload.</p></div></div>
+    <div class="cell"><div class="slot" data-item="blunder"></div><div class="board"><div class="nm">Blunderbuss</div><p>Primary. Wide spray of shot, deadly up close.</p></div></div>
+    <div class="cell"><div class="slot" data-item="pistol"></div><div class="board"><div class="nm">Flintlock pistol</div><p>Everyone's secondary. Quick to draw and reload.</p></div></div>
+  </div>
+</div>
+<script>
+function wood(base, dark, seed){const c=document.createElement('canvas');c.width=440;c.height=124;const x=c.getContext('2d');let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+x.fillStyle=base;x.fillRect(0,0,440,124);for(let i=0;i<70;i++){x.strokeStyle=`rgba(${dark},${0.05+r()*0.16})`;x.lineWidth=0.6+r()*1.8;x.beginPath();let y=r()*124;x.moveTo(0,y);for(let px=0;px<=440;px+=20){y+=(r()-.5)*2.2;x.lineTo(px,y);}x.stroke();}
+for(let k=0;k<2;k++){const kx=60+r()*320,ky=20+r()*84;for(let ring=9;ring>1;ring-=2){x.strokeStyle=`rgba(${dark},.25)`;x.lineWidth=1.2;x.beginPath();x.ellipse(kx,ky,ring*2.2,ring*.9,0,0,7);x.stroke();}}return `url(${c.toDataURL()})`;}
+document.documentElement.style.setProperty('--wood',wood('#b0814f','60,32,12',11));
+</script>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { plankTexture } from '/src/render/textures.js';
+import * as I from '/src/render/items.js';
+// background: the ship's hold
+const br = new THREE.WebGLRenderer({ canvas: document.getElementById('bg'), antialias: true });
+br.setPixelRatio(devicePixelRatio); br.setSize(innerWidth, innerHeight); br.outputColorSpace = THREE.SRGBColorSpace;
+const bs = new THREE.Scene(); bs.background = new THREE.Color('#1c1008');
+const bc = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 50); bc.position.set(0, 1.6, 4); bc.lookAt(0, 1.2, 0);
+bs.add(new THREE.HemisphereLight(0xffe2b8, 0x2a1408, 0.8));
+const tex = plankTexture(); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+const wt = tex.clone(); wt.repeat.set(12, 4); wt.needsUpdate = true;
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), new THREE.MeshLambertMaterial({ map: wt, color: 0x5a3820 })); wall.position.set(0, 3, -2); bs.add(wall);
+const ft = tex.clone(); ft.repeat.set(10, 10); ft.needsUpdate = true;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshLambertMaterial({ map: ft, color: 0x7a5232 })); floor.rotation.x = -Math.PI / 2; bs.add(floor);
+br.render(bs, bc);
+// items, each in its own little spotlit scene
+const fr = new THREE.WebGLRenderer({ canvas: document.getElementById('fg'), antialias: true, alpha: true });
+fr.setPixelRatio(devicePixelRatio); fr.setSize(innerWidth, innerHeight); fr.outputColorSpace = THREE.SRGBColorSpace;
+fr.setScissorTest(true); fr.setClearColor(0, 0); fr.shadowMap.enabled = true; fr.shadowMap.type = THREE.PCFSoftShadowMap;
+const make = {
+  keg: () => [I.powderKeg({ lit: true }), 0.45, 2.1],
+  pcannon: () => [I.playerCannon(0x2f6fe0), 0.75, 4.2],
+  rack: () => [I.weaponRack(), 0.8, 3.1],
+  spawn: () => [I.respawnPlatform(0x2f6fe0), 0.1, 2.3],
+  barrel: () => [I.plankBarrel(), 0.7, 2.9],
+  musket: () => { const g = I.musket(); g.rotation.y = Math.PI / 2; const w = new THREE.Group(); g.position.y = 0.5; w.add(g); return [w, 0.5, 2.3]; },
+  blunder: () => { const g = I.blunderbuss(); g.rotation.y = Math.PI / 2; const w = new THREE.Group(); g.position.y = 0.45; w.add(g); return [w, 0.45, 1.6]; },
+  pistol: () => { const g = I.flintlock(); g.rotation.y = Math.PI / 2; g.scale.setScalar(1.6); const w = new THREE.Group(); g.position.y = 0.4; w.add(g); return [w, 0.4, 1.3]; },
+};
+const slots = [...document.querySelectorAll('.slot')].map((el, i) => {
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(0xfff0d8, 0x4a2a14, 1.2));
+  const sp = new THREE.SpotLight(0xffd9a0, 30, 12, 0.6, 0.5, 1.2); sp.position.set(1.2, 3.5, 2.2); sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sc.add(sp);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.25, 0.08, 16), new THREE.MeshLambertMaterial({ map: ft, color: 0x8a5a34 }));
+  disc.position.y = -0.04; disc.receiveShadow = true; sc.add(disc);
+  const [obj, lookY, dist] = make[el.dataset.item]();
+  sc.add(obj);
+  const c = new THREE.PerspectiveCamera(32, 1, 0.05, 30);
+  c.position.set(0, lookY + dist * 0.38, dist); c.lookAt(0, lookY, 0);
+  return { el, sc, obj, c, phase: i * 0.8 };
+});
+let f = 0, t = 0;
+(function loop() {
+  t += 1 / 60;
+  fr.setScissor(0, 0, innerWidth, innerHeight); fr.setViewport(0, 0, innerWidth, innerHeight); fr.clear();
+  for (const s of slots) {
+    const b = s.el.getBoundingClientRect();
+    const y = innerHeight - b.bottom;
+    fr.setScissor(b.left, y, b.width, b.height); fr.setViewport(b.left, y, b.width, b.height);
+    s.c.aspect = b.width / b.height; s.c.updateProjectionMatrix();
+    s.obj.rotation.y = t * 0.9 + s.phase;
+    fr.render(s.sc, s.c);
+  }
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>
