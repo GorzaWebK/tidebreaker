@@ -66,6 +66,8 @@ The agreed design, from the brainstorm on 29 November 2026.
 ## Look and screens
 - Home screen: the hand-made wooden board style (`home-signpost.html`). Wood-grain boards with nails and burnt-in pirate lettering, a red "Set sail" board, a chalkboard for join codes, and a pinned note for your record. No emoji icons
 - Loading screen: the draft in `loading.html`
+- Shop: the draft in `shop.html`, with real 3D cosmetics spinning on their cards, exactly as worn. Hats so far: tricorn, bandana, bicorne with plume, captain's hat, straw hat, fisherman's beanie, top hat, admiral's plume
+- **Prices are on hold** until test matches show how many doubloons a typical match pays out
 - In-game HUD: the draft in `hud.html`. In 4- and 6-ship games the top shows a small health board for every ship (your ship outlined in gold, ships that are out greyed). The timer is always in the middle, with the ships split evenly either side (1 | 1, 2 | 2, 3 | 3)
 
 ## Still to build
