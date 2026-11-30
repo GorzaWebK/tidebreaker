@@ -62,6 +62,10 @@ The agreed design, from the brainstorm on 29 November 2026.
 - Spend doubloons on **cosmetics** only (no gameplay advantage)
 - Cosmetics are **personal only**, never for the shared ship (no sails, flags or hull skins), so crewmates never clash. The shop has: hats, outfits, beards and eyepatches, a parrot or monkey on your shoulder, and gun skins
 
+## Look and screens
+- Home screen: the hand-made wooden board style (`home-signpost.html`). Wood-grain boards with nails and burnt-in pirate lettering, a red "Set sail" board, a chalkboard for join codes, and a pinned note for your record. No emoji icons
+- Loading screen: the draft in `loading.html`
+
 ## Still to build
 - Controls, menus and HUD
 - Bots that use guns, the player cannon, the keg and planks
