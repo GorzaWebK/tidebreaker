@@ -52,7 +52,7 @@ export class Rooms {
   read(code, v) {
     if (!v || typeof v !== 'object' || !/^[A-Z0-9]{4,8}$/.test(code)) return null;
     if (typeof v.at !== 'number' || this.now() - v.at > STALE_MS) return null;
-    return { code, host: clean(v.host) || 'Pirate', ships: [2, 4, 6].includes(v.ships) ? v.ships : 2, n: Math.max(0, v.n | 0), max: Math.max(1, v.max | 0), state: v.state === 'playing' ? 'playing' : 'lobby', v: String(v.v || ''), mine: v.uid === this.uid };
+    return { code, host: clean(v.host) || 'Pirate', ships: [2, 4, 6].includes(v.ships) ? v.ships : 2, n: Math.max(0, v.n | 0), max: Math.max(1, v.max | 0), state: v.state === 'playing' ? 'playing' : 'lobby', v: String(v.v || ''), mine: !!this.mine && this.mine.code === code };
   }
 
   // public games with room for one more, newest first

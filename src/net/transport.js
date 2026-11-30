@@ -15,7 +15,30 @@
 let PeerCls = null; // PeerJS, loaded the first time it's needed
 const loadPeer = async () => (PeerCls ||= (await import('peerjs')).Peer);
 
+import { TURN_URL } from './online-config.js';
+
 const PREFIX = 'tidebreaker-';
+
+// Where browsers find each other's addresses (STUN), plus a relay (TURN) for networks
+// that block direct links. Fetched once; if the relay list can't be loaded, STUN only.
+const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+let iceP = null;
+function iceServers() {
+  const q = new URLSearchParams(location.search).get('turn');
+  const url = q || TURN_URL;
+  if (!url) return Promise.resolve(STUN);
+  return (iceP ||= (async () => {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 5000);
+      const r = await fetch(url, { signal: ctl.signal }); clearTimeout(t);
+      const list = await r.json();
+      if (Array.isArray(list) && list.length) return [...STUN, ...list];
+    } catch (e) { console.warn('Relay servers unavailable:', e && e.message); }
+    iceP = null; // try again next time
+    return STUN;
+  })());
+}
+export const hasRelay = () => !!(TURN_URL || new URLSearchParams(location.search).get('turn'));
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alikes (0/O, 1/I)
 
 export function makeRoomCode() {
@@ -30,12 +53,14 @@ export function cleanRoomCode(s) {
 
 // ------------------------------------------------------------------ PeerJS
 
-function peerOptions() {
+async function peerOptions() {
+  const config = { iceServers: await iceServers() };
   // Optional self-hosted signalling server: ?peerhost=example.com&peerport=443&peersecure=1
   const q = new URLSearchParams(location.search);
   const host = q.get('peerhost');
-  if (!host) return {};
+  if (!host) return { config };
   return {
+    config,
     host,
     port: parseInt(q.get('peerport') || '9000', 10),
     path: q.get('peerpath') || '/',
@@ -74,10 +99,11 @@ const peerTransport = {
   /** `remake`: where a new code comes from if this one is taken. `retries`: how many times. */
   async host(code, remake = makeRoomCode, retries = 4) {
     const Peer = await loadPeer();
+    const opts = await peerOptions();
     return new Promise((resolve, reject) => {
       let attempts = 0;
       const tryCode = (c) => {
-        const peer = new Peer(PREFIX + c, peerOptions());
+        const peer = new Peer(PREFIX + c, opts);
         const room = {
           code: c,
           onConnection: null,
@@ -108,13 +134,18 @@ const peerTransport = {
     });
   },
 
-  async join(code) {
+  async join(code, onStage) {
     const Peer = await loadPeer();
+    const opts = await peerOptions();
     return new Promise((resolve, reject) => {
-      const peer = new Peer(peerOptions());
+      const peer = new Peer(opts);
       let done = false;
       const fail = (msg) => { if (done) return; done = true; peer.destroy(); reject(new Error(msg)); };
-      const timer = setTimeout(() => fail('Timed out connecting to the room.'), 15000);
+      let found = false;
+      const timer = setTimeout(() => fail(found
+        ? (hasRelay() ? 'Found the game, but couldn\'t link up with the host. Check both of you are online and try again.'
+          : 'Found the game, but your networks won\'t let the two computers link up directly. This happens a lot on school or college wifi. Try a different network (a phone hotspot works), or the game needs a relay server set up.')
+        : 'Timed out looking for the game. Check the code and your internet.'), 20000);
       peer.on('error', (err) => {
         fail(err.type === 'peer-unavailable' ? `Room ${code} was not found.` : 'Could not reach the matchmaking server.');
       });
@@ -123,6 +154,8 @@ const peerTransport = {
         if (dialled) return; // 'open' fires again if the signalling link reconnects
         dialled = true;
         const dc = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+        // the host was found once its side starts answering; a 'peer-unavailable' error comes instead if not
+        setTimeout(() => { if (!done) { found = true; if (onStage) onStage('linking'); } }, 2500);
         dc.on('open', () => {
           if (done) return;
           done = true;

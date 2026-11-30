@@ -17,3 +17,10 @@ export const ONLINE_CONFIG = {
 
 // Bumped whenever the online messages change, so old and new versions never meet in a game.
 export const NET_VERSION = 'tb1';
+
+// Relay (TURN) server for players whose networks won't let browsers talk directly:
+// school and college wifi, some home routers and phone networks. PeerJS's own free relay
+// has been shut down, so without this those players get stuck joining.
+// Free account at https://www.metered.ca/stun-turn (20 GB a month). Paste the
+// "credentials" address it gives you here, including ?apiKey=...  Leave it '' to go without.
+export const TURN_URL = '';

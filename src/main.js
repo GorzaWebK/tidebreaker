@@ -196,7 +196,8 @@ async function connectTo(code) {
   const c = new ClientSession(null);
   c.hooks = clientHooks(c);
   net = c;
-  try { await c.join(code, account.name, myCos()); }
+  const stage = st => { if (net === c && st === 'linking') $('soonText').innerHTML = `Found game <b>${code}</b>. Linking up with the host…`; };
+  try { await c.join(code, account.name, myCos(), stage); }
   catch (e) { if (net === c) net = null; return { ok: false, why: e.message }; }
   // the host answers with the lobby, the game, or why not
   const t0 = performance.now();

@@ -224,10 +224,10 @@ export class ClientSession {
   /** hooks: { onLobby, onStart, onRoster, onEnd } */
   constructor(hooks) { this.role = 'client'; this.hooks = hooks; this.snaps = []; this.match = null; }
 
-  async join(code, name, cos) {
+  async join(code, name, cos, onStage) {
     this.code = cleanRoomCode(code);
     const T = getTransport();
-    this.conn = await T.join(this.code);
+    this.conn = await T.join(this.code, onStage);
     this.conn.onMessage = msg => this.onMessage(msg);
     this.conn.onClose = () => { if (!this.closed && this.hooks.onEnd) this.hooks.onEnd(this.endWhy || 'Lost the connection to the host.'); this.closed = true; };
     this.conn.send({ t: 'hello', v: NET_VERSION, name, cos });
