@@ -340,7 +340,7 @@ export class BotDirector {
     if (!br.hole || this.covered(s, br.hole)) br.hole = this.pickHole(p, s, br.skip);
     if (!br.hole) { br.set('guard'); return; }
     const h = br.hole;
-    const eye = V().set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
+    const eye = V().set(p.pos.x, p.pos.y + p.eyeH, p.pos.z);
     if (eye.distanceTo(h.c) < 2.9) {
       this.face(p, Math.atan2(h.c.x - p.pos.x, h.c.z - p.pos.z), dt, 8);
       br.hold += dt;

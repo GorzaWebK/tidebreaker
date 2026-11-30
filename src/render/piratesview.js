@@ -104,7 +104,10 @@ export class PiratesView {
       }
       v.g.position.copy(wp);
       const sw = Math.sin(p.walkPhase) * 0.6 * Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 3);
-      v.legL.rotation.x = sw; v.legR.rotation.x = -sw;
+      // crouching: drop the body and bend the legs forward so the feet stay on the deck
+      v.body.position.y = p.crouch ? -0.4 : 0;
+      if (p.crouch) { v.legL.rotation.x = -1.0 + sw * 0.3; v.legR.rotation.x = -1.0 - sw * 0.3; }
+      else { v.legL.rotation.x = sw; v.legR.rotation.x = -sw; }
       const gunId = p.gun();
       for (const k in v.guns) v.guns[k].visible = !p.keg && !p.manning && !p.inPC && k === gunId;
       v.keg.visible = !!p.keg;

@@ -99,7 +99,7 @@ export function downloadCode(a) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const DEFAULT_SETTINGS = { sens: 1, fov: 78, vol: 0.8, music: 0.35, invert: false, guide: true, colorblind: false, shake: true, quality: 'medium' };
+const DEFAULT_SETTINGS = { sens: 1, fov: 78, vol: 0.8, music: 0.35, invert: false, guide: true, colorblind: false, shake: true, quality: 'medium', bright: 0.85 };
 export function loadSettings() {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; }
 }

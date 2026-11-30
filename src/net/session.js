@@ -190,7 +190,8 @@ export class HostSession {
       const inp = p.input;
       inp.mx = Math.max(-1, Math.min(1, i.mx || 0)); inp.mz = Math.max(-1, Math.min(1, i.mz || 0));
       const f = i.f | 0;
-      inp.fire = !!(f & 1); inp.jump = !!(f & 2); inp.aim = !!(f & 4); inp.alt = !!(f & 8);
+      inp.fire = !!(f & 1); inp.jump = !!(f & 2); inp.aim = !!(f & 4); inp.alt = !!(f & 8); inp.sprint = !!(f & 16);
+      p.crouch = !!(f & 32) && !p.manning && !p.inPC && !p.inNest;
       inp.use = pl.pend.u > 0; if (inp.use) pl.pend.u--;
       inp.place = pl.pend.pl > 0; if (inp.place) pl.pend.pl--;
       if ((i.sl === 1 && p.slot !== 'primary') || (i.sl === 2 && p.slot !== 'secondary')) inp.slot = i.sl;
@@ -330,7 +331,7 @@ export class ClientSession {
     if (this.sendT >= 1 / 30) {
       this.sendT = 0;
       const r = v => Math.round(v * 1000) / 1000;
-      this.conn.send({ t: 'in', mx: inp.mx, mz: inp.mz, f: (inp.fire ? 1 : 0) | (inp.jump ? 2 : 0) | (inp.aim ? 4 : 0) | (inp.alt ? 8 : 0),
+      this.conn.send({ t: 'in', mx: inp.mx, mz: inp.mz, f: (inp.fire ? 1 : 0) | (inp.jump ? 2 : 0) | (inp.aim ? 4 : 0) | (inp.alt ? 8 : 0) | (inp.sprint ? 16 : 0) | (p.crouch ? 32 : 0),
         y: r(p.yaw), pt: r(p.pitch), x: r(p.pos.x), yy: r(p.pos.y), z: r(p.pos.z), vx: r(p.vel.x), vy: r(p.vel.y), vz: r(p.vel.z), g: p.onGround ? 1 : 0,
         s: p.ship.id, tp: p.tp, u: this.inSeq.u, pl: this.inSeq.pl, sl: this.wantSlot || 0 });
     }

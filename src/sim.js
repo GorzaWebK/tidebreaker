@@ -127,7 +127,8 @@ export class Pirate {
   constructor(id, home, name, isBot) {
     this.id = id; this.home = home; this.ship = home; this.name = name; this.isBot = isBot;
     this.pos = V(); this.vel = V(); this.yaw = 0; this.pitch = 0;
-    this.input = { mx: 0, mz: 0, jump: false, fire: false, aim: false, use: false, alt: false, place: false, slot: 0, dyaw: 0, dpitch: 0 };
+    this.input = { mx: 0, mz: 0, jump: false, fire: false, aim: false, use: false, alt: false, place: false, sprint: false, crouch: false, slot: 0, dyaw: 0, dpitch: 0 };
+    this.crouch = false;
     this.latch = {};
     this.stats = { shots: 0, hits: 0, knockouts: 0, planks: 0, kegs: 0, blocks: 0, downs: 0 };
     this.alive = false; this.out = false; this.respawnT = 0.2 + id * 0.03;
@@ -144,6 +145,8 @@ export class Pirate {
     this.tp = 0;
   }
   gun() { return this.slot === 'primary' ? this.primary : 'flintlock'; }
+  get bodyH() { return this.crouch ? C.CROUCH_H : C.PIRATE_H; }
+  get eyeH() { return this.crouch ? C.CROUCH_EYE : C.EYE; }
   edge(name) {
     const v = !!this.input[name];
     const was = !!this.latch[name];
@@ -306,7 +309,7 @@ export class Match {
       }
     }
     p.vel.set(0, 0, 0); p.yaw = 0; p.pitch = 0; p.tp++;
-    p.alive = true; p.health = 100; p.flying = false; p.manning = p.inPC = p.inNest = null;
+    p.alive = true; p.health = 100; p.flying = false; p.manning = p.inPC = p.inNest = null; p.crouch = false;
     p.planks = 0; p.keg = null; p.lastHitBy = null;
     for (const k in p.reload) p.reload[k] = 0;
     this.emit({ type: 'spawn', id: p.id });
@@ -363,6 +366,7 @@ export class Match {
     if (!inp.fire) p.latch.fire = false;
 
     // ---- moving ----
+    if (p.manning || p.inPC || p.inNest) p.crouch = false;
     if (p.manning) {
       const c = p.manning;
       if (c.broken) this.leave(p);
@@ -469,7 +473,7 @@ export class Match {
   crackedTarget(p) {
     const s = p.ship, g = s.grid;
     if (s !== p.home) return -1;
-    const eye = tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
+    const eye = tA.set(p.pos.x, p.pos.y + p.eyeH, p.pos.z);
     const look = this.look(p, V()), pt = V();
     for (let d = 0.3; d <= C.PLANK_REACH; d += 0.05) {
       pt.copy(eye).addScaledVector(look, d);
@@ -491,7 +495,7 @@ export class Match {
       const [i, j, k] = g.ijk(crack);
       return { ship: s, repair: crack, c: g.center(i, j, k, V()), q: new THREE.Quaternion(), blocked: false };
     }
-    const eye = tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z);
+    const eye = tA.set(p.pos.x, p.pos.y + p.eyeH, p.pos.z);
     const look = V().set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
     const right = V().set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
     let hit = null, normal = null;
@@ -568,7 +572,12 @@ export class Match {
     if (len > 1) { mx /= len; mz /= len; }
     const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     const wx = sy * mz - cy * mx, wz = cy * mz + sy * mx;
-    const speed = C.WALK * (p.keg ? 0.75 : 1);
+    // crouch while C is held; stand back up only when there's headroom
+    if (inp.crouch && !frozen) p.crouch = true;
+    else if (p.crouch && !this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z, C.PIRATE_H)) p.crouch = false;
+    // sprint: Shift, going forwards, not crouched, carrying the keg or aiming
+    const sprinting = inp.sprint && mz > 0.3 && !p.crouch && !p.keg && !inp.aim;
+    const speed = C.WALK * (p.keg ? 0.75 : 1) * (p.crouch ? C.CROUCH_SPEED : sprinting ? C.SPRINT : 1);
     const accel = p.onGround ? 14 : 3;
     p.vel.x += (wx * speed - p.vel.x) * Math.min(1, accel * dt);
     p.vel.z += (wz * speed - p.vel.z) * Math.min(1, accel * dt);
@@ -594,24 +603,24 @@ export class Match {
     if (p.onGround && Math.hypot(p.vel.x, p.vel.z) > 0.5) p.walkPhase += dt * 9;
   }
 
-  collides(s, x, y, z) {
+  collides(s, x, y, z, h = C.PIRATE_H) {
     const g = s.grid, r = C.PIRATE_R;
     const [i0, j0, k0] = g.toCell(x - r, y + 0.02, z - r);
-    const [i1, j1, k1] = g.toCell(x + r, y + C.PIRATE_H, z + r);
+    const [i1, j1, k1] = g.toCell(x + r, y + h, z + r);
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) if (g.solid(i, j, k)) return true;
     for (const o of s.gear) {
       if (o.broken || o.r === 0) continue;
       if (o.kind === 'mast') { if (Math.hypot(x - o.pos.x, z - o.pos.z) < o.r + r && y < 14) return true; continue; }
-      if (y > o.pos.y + o.h || y + C.PIRATE_H < o.pos.y) continue;
+      if (y > o.pos.y + o.h || y + h < o.pos.y) continue;
       if (Math.hypot(x - o.pos.x, z - o.pos.z) < o.r + r * 0.8) return true;
     }
     for (const sh of this.ships) {
       const k = sh.keg;
       if (k.ship !== s || k.state === 'carried' || k.state === 'gone') continue;
-      if (y < k.pos.y + 0.75 && y + C.PIRATE_H > k.pos.y && Math.hypot(x - k.pos.x, z - k.pos.z) < 0.3 + r * 0.8) return true;
+      if (y < k.pos.y + 0.75 && y + h > k.pos.y && Math.hypot(x - k.pos.x, z - k.pos.z) < 0.3 + r * 0.8) return true;
     }
     if (s.planks.length) {
-      for (const h of [0.3, 0.85, 1.4]) { tB.set(x, y + h, z); if (this.plankAt(s, tB, 0.29)) return true; }
+      for (const hh of [0.3, 0.85, 1.4]) { if (hh > h) break; tB.set(x, y + hh, z); if (this.plankAt(s, tB, 0.29)) return true; }
     }
     return false;
   }
@@ -620,13 +629,14 @@ export class Match {
     if (d === 0) return;
     const s = p.ship, pos = p.pos, old = pos[axis];
     pos[axis] += d;
-    if (!this.collides(s, pos.x, pos.y, pos.z)) return;
+    const h = p.bodyH;
+    if (!this.collides(s, pos.x, pos.y, pos.z, h)) return;
     if (axis !== 'y') {
       const oy = pos.y;
       if (p.onGround || p.vel.y <= 0.5) {
         for (const up of [0.13, 0.26, 0.39, CELL + 0.01]) {
           pos.y = oy + up;
-          if (!this.collides(s, pos.x, pos.y, pos.z)) { p.onGround = true; return; }
+          if (!this.collides(s, pos.x, pos.y, pos.z, h)) { p.onGround = true; return; }
         }
         pos.y = oy;
       }
@@ -636,7 +646,7 @@ export class Match {
       if (d < 0) {
         // settle down onto whatever is below
         let lo = 0, hi = -d;
-        for (let it = 0; it < 6; it++) { const m = (lo + hi) / 2; if (this.collides(s, pos.x, old - m, pos.z)) hi = m; else lo = m; }
+        for (let it = 0; it < 6; it++) { const m = (lo + hi) / 2; if (this.collides(s, pos.x, old - m, pos.z, h)) hi = m; else lo = m; }
         pos.y = old - lo;
         p.onGround = true;
       }
@@ -672,7 +682,7 @@ export class Match {
   look(p, out = V()) {
     return out.set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
   }
-  eyeWorld(p, out = V()) { return p.ship.toWorld(tA.set(p.pos.x, p.pos.y + C.EYE, p.pos.z), out); }
+  eyeWorld(p, out = V()) { return p.ship.toWorld(tA.set(p.pos.x, p.pos.y + p.eyeH, p.pos.z), out); }
 
   fireGun(p) {
     const gunId = p.gun(), gun = C.GUNS[gunId];
@@ -724,12 +734,12 @@ export class Match {
       if (!q.alive || q === skip || (skip && q.home === skip.home)) continue;
       const feet = q.flying ? q.flyPos : q.ship.toWorld(tA.copy(q.pos), tB);
       // closest approach between the ray and the pirate's vertical middle line
-      const c = tC.copy(feet); c.y += 0.9;
+      const c = tC.copy(feet); c.y += q.crouch ? 0.6 : 0.9;
       const t = tD.copy(c).sub(o).dot(d);
       if (t < 0 || t > best) continue;
       const pt = V().copy(o).addScaledVector(d, t);
       const dx = pt.x - c.x, dz = pt.z - c.z, dy = pt.y - c.y;
-      if (dx * dx + dz * dz < 0.36 * 0.36 && Math.abs(dy) < 0.95) { best = t; pirate = q; block = null; }
+      if (dx * dx + dz * dz < 0.36 * 0.36 && Math.abs(dy) < (q.crouch ? 0.65 : 0.95)) { best = t; pirate = q; block = null; }
     }
     // ship blocks
     for (const s of this.ships) {

@@ -46,6 +46,8 @@ export const KEG_PUSH_RADIUS = 7;
 // ---- pirates ----
 export const PIRATE_R = 0.3, PIRATE_H = 1.7, EYE = 1.55;
 export const WALK = 4.4, JUMP = 5.6, GRAVITY = 18;
+export const SPRINT = 1.5, CROUCH_SPEED = 0.5;          // hold Shift to run, C to crouch
+export const CROUCH_H = 1.15, CROUCH_EYE = 1.0;          // a crouching pirate's height and eye level
 export const RESPAWN = 3;
 export const REACH = 1.9;           // how close you need to be to use things
 

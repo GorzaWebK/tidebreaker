@@ -122,7 +122,7 @@
             <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Walk</td></tr>
             <tr><td>Mouse</td><td>Look and aim</td></tr>
             <tr><td>Left click</td><td>Shoot / fire the cannon / launch</td></tr>
-            <tr><td><kbd>Space</kbd></td><td>Jump</td></tr>
+            <tr><td><kbd>Space</kbd></td><td>Jump</td></tr><tr><td><kbd>Shift</kbd></td><td>Sprint (hold)</td></tr><tr><td><kbd>C</kbd></td><td>Crouch (hold)</td></tr>
             <tr><td><kbd>E</kbd></td><td>Use: cannons, plank barrels, weapon rack, crow's nest, pick up or drop the keg</td></tr>
             <tr><td><kbd>F</kbd></td><td>Light the keg you're carrying. Hold next to a lit keg (standing still) to defuse it</td></tr>
             <tr><td>Right click (hold)</td><td>Aim down the sights. The musket has a scope</td></tr>
@@ -165,8 +165,9 @@
         <label class="check"><input type="checkbox" id="sGuide"> Show where cannonballs and launches will land</label>
         <label class="check"><input type="checkbox" id="sCb"> Colour-blind friendly ship colours</label>
         <label class="check"><input type="checkbox" id="sShake"> Camera shake</label>
-        <label>Graphics <select id="sQuality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-        <p class="hint">Graphics and colour changes apply from the next game.</p>
+        <label>Brightness <input type="range" id="sBright" min="0.5" max="1.2" step="0.05"><output></output></label>
+        <label>Graphics <select id="sQuality"><option value="low">Low (faster, no shadows)</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <p class="hint">Graphics and brightness change straight away. Colour-blind colours apply from the next game.</p>
       </div>
       <div class="row"><button class="b big" data-go="back">Back</button></div>
     </div>

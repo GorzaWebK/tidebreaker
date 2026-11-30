@@ -42,6 +42,7 @@ rootStyle.setProperty('--red', wood('#a8352a', '50,10,6', 47));
 
 // ---------------- the 3D world (one renderer for menus and games) ----------------
 const W = createScene(settings.quality);
+W.setBrightness(settings.bright);
 $('game').appendChild(W.renderer.domElement);
 W.scene.add(W.camera);
 let menuWorld = null;   // ships bobbing behind the menus
@@ -282,7 +283,7 @@ $('loadBtn').addEventListener('click', () => {
 });
 
 // ---------------- settings ----------------
-const sliders = [['sSens', 'sens', v => v.toFixed(2)], ['sFov', 'fov', v => v.toFixed(0)], ['sVol', 'vol', v => Math.round(v * 100) + '%'], ['sMusic', 'music', v => Math.round(v * 100) + '%']];
+const sliders = [['sSens', 'sens', v => v.toFixed(2)], ['sFov', 'fov', v => v.toFixed(0)], ['sBright', 'bright', v => Math.round(v * 100) + '%'], ['sVol', 'vol', v => Math.round(v * 100) + '%'], ['sMusic', 'music', v => Math.round(v * 100) + '%']];
 const checks = [['sInvert', 'invert'], ['sGuide', 'guide'], ['sCb', 'colorblind'], ['sShake', 'shake']];
 function refreshSettings() {
   for (const [id, key, fmt] of sliders) { const el = $(id); el.value = settings[key]; el.nextElementSibling.textContent = fmt(Number(settings[key])); }
@@ -296,6 +297,7 @@ function applySettings() {
   A.saveSettings(settings);
   audio.vol = settings.vol; audio.musicVol = settings.music; audio.applyVolume();
   W.camera.fov = settings.fov; W.camera.updateProjectionMatrix();
+  W.setBrightness(settings.bright); W.setQuality(settings.quality);
 }
 
 // ---------------- shop ----------------
@@ -597,6 +599,8 @@ class Game {
     inp.use = keys.has('KeyE');
     inp.alt = keys.has('KeyF');
     inp.place = keys.has('KeyR');
+    inp.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    inp.crouch = keys.has('KeyC');
     inp.aim = rightDown && locked && this.firstPerson() && !p.keg;
     inp.fire = mouseDown && locked;
   }
@@ -624,12 +628,16 @@ class Game {
         look = s.toWorld(V3().copy(c.pivot).addScaledVector(d, 14));
       } else if (p.inPC) {
         const c = p.inPC;
-        const base = V3().copy(c.pos).add(V3().set(0, 0.7, 0));
-        pos = s.toWorld(V3().set(base.x - Math.sin(c.yaw) * 3.2, base.y + 2.0, base.z - Math.cos(c.yaw) * 3.2));
-        const d = V3().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
-        look = s.toWorld(base.addScaledVector(d, 14));
+        const mz = m.pcMuzzle(c);
+        pos = mz.pos.clone().addScaledVector(mz.dir, 0.35);
+        look = pos.clone().addScaledVector(mz.dir, 14);
       } else {
-        pos = s.toWorld(V3().set(p.pos.x, p.pos.y + C.EYE, p.pos.z));
+        const wantY = p.pos.y + p.eyeH;
+        if (this.eyeShip !== s || this.eyeTp !== p.tp || this.eyeY == null || Math.abs(this.eyeY - wantY) > 1.6) this.eyeY = wantY;
+        else if (wantY > this.eyeY) this.eyeY += (wantY - this.eyeY) * Math.min(1, dt * 12);   // stepping up: glide
+        else this.eyeY = Math.max(wantY, this.eyeY + (wantY - this.eyeY) * Math.min(1, dt * 20));   // going down: follow quickly
+        this.eyeShip = s; this.eyeTp = p.tp;
+        pos = s.toWorld(V3().set(p.pos.x, this.eyeY, p.pos.z));
         quat = s.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch, p.yaw + Math.PI, 0, 'YXZ')));
       }
     } else if (this.killCam && p && !p.alive && !p.out && m.state !== 'over') {

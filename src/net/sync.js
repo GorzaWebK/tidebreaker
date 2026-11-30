@@ -43,7 +43,7 @@ export function encodeSnap(m, cache, full = false) {
     out.sh.push(o);
   });
   for (const p of m.pirates) {
-    const f = (p.alive ? 1 : 0) | (p.out ? 2 : 0) | (p.flying ? 4 : 0) | (p.onGround ? 8 : 0) | (p.isBot ? 16 : 0) | (p.slot === 'secondary' ? 32 : 0) | (p.primary === 'blunderbuss' ? 64 : 0) | (p.input.aim ? 128 : 0);
+    const f = (p.alive ? 1 : 0) | (p.out ? 2 : 0) | (p.flying ? 4 : 0) | (p.onGround ? 8 : 0) | (p.isBot ? 16 : 0) | (p.slot === 'secondary' ? 32 : 0) | (p.primary === 'blunderbuss' ? 64 : 0) | (p.input.aim ? 128 : 0) | (p.crouch ? 256 : 0);
     const st = p.stats;
     out.pi.push([f, p.ship.id, r3(p.pos.x), r3(p.pos.y), r3(p.pos.z), r3(p.yaw), r3(p.pitch), Math.round(p.health), p.planks,
       p.manning ? p.manning.n : -1, p.inPC ? p.inPC.ship.id : -1, p.inNest ? 1 : 0, r2(p.respawnT), r2(p.defuseT), p.tp,
@@ -123,6 +123,7 @@ export function applySnap(m, snap, localId) {
     const wasAlive = p.alive, wasShip = p.ship, wasTp = p.tp, wasMan = p.manning, wasPC = p.inPC, wasNest = p.inNest, wasFly = p.flying;
     p.alive = !!(f & 1); p.out = !!(f & 2); p.flying = !!(f & 4); p.isBot = !!(f & 16);
     p.slot = f & 32 ? 'secondary' : 'primary'; p.primary = f & 64 ? 'blunderbuss' : 'musket'; p.input.aim = id === localId ? p.input.aim : !!(f & 128);
+    if (id !== localId) p.crouch = !!(f & 256);
     p.health = a[7]; p.planks = a[8];
     p.ship = ship;
     p.manning = a[9] >= 0 ? ship.cannons[a[9]] : null;

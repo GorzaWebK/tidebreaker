@@ -4,7 +4,7 @@ import { WAVE_GLSL } from '../waves.js';
 
 export function createScene(quality) {
   const renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === 'high' ? 2 : quality === 'low' ? 0.75 : 1.25));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === 'high' ? 2 : quality === 'low' ? 0.6 : 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -174,8 +174,25 @@ export function createScene(quality) {
   }
   window.addEventListener('resize', resize);
 
+  // graphics level and brightness, changeable mid-game
+  const pixelRatio = q => Math.min(window.devicePixelRatio, q === 'high' ? 2 : q === 'low' ? 0.6 : 1.25);
+  function setQuality(q) {
+    renderer.setPixelRatio(pixelRatio(q));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    const shadows = q !== 'low';
+    if (renderer.shadowMap.enabled !== shadows) {
+      renderer.shadowMap.enabled = shadows; sun.castShadow = shadows;
+      scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+    }
+  }
+  // 1 = the old look; the default is a little softer on the eyes
+  function setBrightness(b) {
+    renderer.toneMappingExposure = 1.05 * b;
+    hemi.intensity = 1.25 * (0.85 + 0.15 * b);
+  }
+
   return {
-    renderer, scene, camera, sun, water,
+    renderer, scene, camera, sun, water, setQuality, setBrightness,
     update(t, focus) {
       waterMat.uniforms.time.value = t;
       sun.position.copy(focus).addScaledVector(sunDir, 60);
