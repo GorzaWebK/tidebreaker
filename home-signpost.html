@@ -1,0 +1,103 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker home (signpost)</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0c3550}
+#bg{position:fixed;inset:0}#bg canvas{display:block}
+.shade{position:fixed;inset:0;background:linear-gradient(90deg,rgba(4,25,40,.55) 0%,rgba(4,25,40,.2) 30%,rgba(4,25,40,0) 50%)}
+.ui{position:fixed;inset:0;font-family:'Barlow Condensed',sans-serif}
+.logo{position:absolute;left:4.5vw;top:4vh;font-family:'Pirata One',serif;font-size:clamp(70px,8.5vw,128px);line-height:.85;color:#f2bf45;text-shadow:0 5px 0 #7a4a12,0 10px 24px rgba(0,0,0,.55);margin:0;letter-spacing:1px;transform:rotate(-2deg)}
+/* same grid as before, as hand-made boards */
+.boards{position:absolute;left:4.5vw;top:25vh;width:min(470px,90vw);display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}
+.b{position:relative;height:60px;display:flex;align-items:center;justify-content:center;font-family:'Pirata One',serif;font-size:31px;color:#2c1608;background:var(--wood);background-size:260px 70px;border-radius:3px;
+  text-shadow:0 1px 0 rgba(255,225,170,.35);box-shadow:inset 0 2px 0 rgba(255,230,180,.22),inset 0 -4px 0 rgba(0,0,0,.22),0 7px 0 rgba(30,15,5,.75),0 11px 16px rgba(0,0,0,.4);cursor:pointer}
+.b::before,.b::after{content:'';position:absolute;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#c9c4bb,#3a3632 70%);box-shadow:0 1px 1px rgba(0,0,0,.6)}
+.b::before{left:9px}.b::after{right:9px}
+.b.wide{grid-column:1 / -1}
+.b.big{height:84px;font-size:50px;background:var(--red);background-size:260px 84px;color:#fbe9c6;text-shadow:0 2px 0 rgba(60,10,5,.6)}
+.b.big small{font-family:'Barlow Condensed',sans-serif;font-size:17px;font-weight:600;margin-left:12px;opacity:.85}
+.b.small{height:48px;font-size:25px}
+.r1{transform:rotate(-1.2deg)}.r2{transform:rotate(.9deg)}.r3{transform:rotate(-.5deg)}.r4{transform:rotate(1.4deg)}.r5{transform:rotate(-1.6deg)}.r6{transform:rotate(.6deg)}.r7{transform:rotate(-.8deg)}
+.slate{grid-column:1 / -1;position:relative;height:58px;background:#2b302c;border:7px solid transparent;border-image:var(--wood) 30 stretch;box-shadow:0 6px 10px rgba(0,0,0,.45);transform:rotate(.4deg);display:flex;align-items:center;gap:10px;padding:0 12px;font-family:'Pirata One',serif;color:#e9eee6;font-size:25px}
+.slate .code{letter-spacing:7px;opacity:.75;flex:1;border-bottom:2px dashed rgba(233,238,230,.35);padding-bottom:2px}
+.slate .go{font-size:22px;background:rgba(233,238,230,.12);padding:2px 12px;border-radius:3px}
+/* top right boards */
+.board{position:absolute;top:16px;height:46px;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--wood);background-size:220px 46px;font-family:'Pirata One',serif;font-size:26px;color:#2c1608;box-shadow:0 5px 8px rgba(0,0,0,.4);border-radius:3px}
+.board.coins{right:250px;transform:rotate(-1.5deg)}
+.board.me{right:18px;transform:rotate(1.2deg)}
+.coin{width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#d99a1e 60%,#8a5a12);box-shadow:0 0 0 2px #6b4210}
+/* pinned note */
+.note{color:#3b2414 !important;text-shadow:none;opacity:1;position:absolute;right:4vw;bottom:7vh;width:210px;padding:16px 18px 14px;background:#efe2c2;color:#3b2414;font-family:'Pirata One',serif;font-size:22px;line-height:1.3;transform:rotate(3deg);box-shadow:0 8px 14px rgba(0,0,0,.45);clip-path:polygon(0 2%,8% 0,30% 2%,55% 0,80% 2%,100% 0,98% 50%,100% 98%,70% 100%,40% 97%,12% 100%,0 98%,2% 50%)}
+.note b{font-weight:400;color:#8a2b12}.note *{opacity:1}
+.note::before{content:'';position:absolute;left:50%;top:6px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#e05a4a,#7a1a12)}
+.foot{position:absolute;right:4vw;bottom:14px;font-size:14px;color:#fff;opacity:.6;text-shadow:0 1px 3px #000}
+</style></head><body>
+<div id="bg"></div><div class="shade"></div>
+<div class="ui">
+  <h1 class="logo">Tidebreaker</h1>
+  <div class="boards">
+    <div class="b big wide r1">Set sail<small>quick play</small></div>
+    <div class="b r2">Make a game</div>
+    <div class="b r3">Practice</div>
+    <div class="slate"><span class="code">_ _ _ _ _</span><span class="go">join</span></div>
+    <div class="b r4">The shop</div>
+    <div class="b r5">Account</div>
+    <div class="b small r6">How to play</div>
+    <div class="b small r7">Settings</div>
+  </div>
+  <div class="board coins"><span class="coin"></span>1,240</div>
+  <div class="board me">Capt. Saltbeard</div>
+  <div class="note">23 <b>wins</b><br>187 knocked overboard<br>412 planks nailed</div>
+  <div class="foot">v0.1 &middot; made up names only, please</div>
+</div>
+<script>
+// paint some wood: streaky grain with a few knots, made once and used as a CSS background
+function wood(base, dark, seed){
+  const c=document.createElement('canvas');c.width=440;c.height=124;const x=c.getContext('2d');
+  let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+  x.fillStyle=base;x.fillRect(0,0,440,124);
+  for(let i=0;i<70;i++){x.strokeStyle=`rgba(${dark},${0.05+r()*0.16})`;x.lineWidth=0.6+r()*1.8;x.beginPath();let y=r()*124;x.moveTo(0,y);
+    for(let px=0;px<=440;px+=20){y+=(r()-.5)*2.2;x.lineTo(px,y);}x.stroke();}
+  for(let k=0;k<2;k++){const kx=60+r()*320,ky=20+r()*84;for(let ring=9;ring>1;ring-=2){x.strokeStyle=`rgba(${dark},.25)`;x.lineWidth=1.2;x.beginPath();x.ellipse(kx,ky,ring*2.2,ring*.9,0,0,7);x.stroke();}}
+  return `url(${c.toDataURL()})`;
+}
+const st=document.documentElement.style;
+st.setProperty('--wood',wood('#b0814f','60,32,12',11));
+st.setProperty('--wood-dark',wood('#5a3920','25,12,4',29));
+st.setProperty('--red',wood('#a8352a','50,10,6',47));
+</script>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { Match } from '/src/sim.js';
+import { createScene } from '/src/render/scene.js';
+import { ShipView, TEAM_COLOR } from '/src/render/shipview.js';
+import { PiratesView } from '/src/render/piratesview.js';
+const m = new Match({ spectate: true });
+const S = createScene('high');
+document.getElementById('bg').appendChild(S.renderer.domElement);
+const views = [new ShipView(S.scene, m.ships.blue, TEAM_COLOR), new ShipView(S.scene, m.ships.red, TEAM_COLOR)];
+// one pirate standing on the blue quarterdeck as the "you" preview, with a parrot
+const pv = new PiratesView(S.scene, m, TEAM_COLOR);
+const me = m.pirates[0]; me.alive = true; me.pos.set(-3.9, 3.51, 0.3); me.yaw = -2.95;
+pv.views.forEach((v, i) => { if (i) v.g.visible = false; v.tag.visible = false; });
+const parrot = new THREE.Group();
+const pm = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.14), pm(0x2fbf4a)); body.position.y = 0.1;
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), pm(0xe23b2f)); head.position.set(0, 0.25, 0.03);
+const beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.07, 4), pm(0xffc23a)); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.24, 0.11);
+const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.04), pm(0x2f6fe0)); tail.position.set(0, -0.05, -0.08); tail.rotation.x = 0.5;
+parrot.add(body, head, beak, tail); parrot.position.set(0.3, 1.43, 0);
+pv.views[0].body.add(parrot);
+let f = 0;
+(function loop() {
+  m.t += 1/60; for (const s of Object.values(m.ships)) s.updateTransform(m.t);
+  views.forEach(v => v.update(m.t));
+  pv.update(m.t, -1, S.camera.position);
+  pv.views[0].tag.visible = false;
+  for (let i = 1; i < pv.views.length; i++) pv.views[i].g.visible = false;
+  const s = m.ships.blue;
+  S.camera.position.copy(s.toWorld(new THREE.Vector3(-4.6, 5.9, -3.6)));
+  S.camera.lookAt(s.toWorld(new THREE.Vector3(-1.8, 4.6, 1.6)));
+  S.update(m.t, new THREE.Vector3()); S.renderer.render(S.scene, S.camera);
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>
