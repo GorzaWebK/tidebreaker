@@ -11,7 +11,7 @@ const tA = V(), tB = V(), tC = V(), tD = V();
 const tQ = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
-const NAMES = [
+export const NAMES = [
   'Salty Sam', 'Barnacle Bea', 'Gully', 'Old Pip', 'Mags', 'Finn', 'Doubloon Dot', 'Scurvy Sid', 'Red Rosa', 'Bilge',
   'Hook-Eye Hal', 'Pegs', 'Nell', 'Cutlass Cass', 'Captain Rook', 'Squid', 'Mad Meg', 'Tiny Tom', 'Bosun Bo', 'Lucky Lou',
   'Patch', 'Wobbly Will', 'Crab', 'Ruby', 'Jonah', 'Marlin', 'Skipper', 'Gale', 'Pickles', 'Inky', 'Shanty', 'Kipper',
@@ -138,6 +138,10 @@ export class Pirate {
     this.reload = { musket: 0, blunderbuss: 0, flintlock: 0 };
     this.planks = 0; this.keg = null; this.defuseT = 0; this.walkPhase = 0;
     this.cosmetics = { hat: id % 3 === 0 ? 'tricorn' : 'bandana' };
+    // online: a pirate steered from another computer. Its player moves it there and sends where it
+    // is; the host only steps in (and bumps tp) when it moves them itself, like a respawn.
+    this.remote = null; this.netPos = null; this.netVel = V(); this.netShip = -1; this.netTp = 0; this.netGround = true;
+    this.tp = 0;
   }
   gun() { return this.slot === 'primary' ? this.primary : 'flintlock'; }
   edge(name) {
@@ -160,11 +164,22 @@ export class Match {
     this.balls = []; this.debris = []; this.events = [];
     this.t = 0; this.time = 0;
     this.state = 'countdown'; this.countdown = opts.countdown ?? 3.5; this.overT = 0; this.winner = null;
+    // the tutorial never ends on its own: no clock, nobody wins
+    this.endless = !!opts.endless;
     const names = NAMES.slice().sort(() => Math.random() - 0.5);
     let id = 0;
     const humanShip = opts.spectate ? -1 : (opts.humanShip ?? 0);
     for (const ship of this.ships) {
       for (let c = 0; c < this.layout.crew; c++) {
+        // online games pass the whole crew list so every computer has the same pirates
+        const r = opts.roster ? opts.roster[id] : null;
+        if (r) {
+          const p = new Pirate(id++, ship, r.name, !!r.bot);
+          p.isLocal = !!r.local; p.primary = r.primary || 'musket';
+          if (r.cos) p.cosmetics = { ...r.cos };
+          this.pirates.push(p);
+          continue;
+        }
         const human = ship.id === humanShip && c === 0;
         const p = new Pirate(id++, ship, human ? (opts.playerName || 'You') : names.pop(), !human);
         p.isLocal = human;
@@ -189,7 +204,7 @@ export class Match {
       if (this.countdown <= 0) { this.state = 'play'; this.emit({ type: 'start' }); }
     } else if (this.state === 'play') {
       this.time += dt;
-      if (this.time >= C.MATCH_TIME) {
+      if (!this.endless && this.time >= C.MATCH_TIME) {
         const left = this.aliveShips().sort((a, b) => b.health - a.health);
         this.finish(left[0] || null, 'time');
       }
@@ -199,7 +214,7 @@ export class Match {
     for (const s of this.ships) this.updateShip(s, dt);
     this.updateBalls(dt);
     this.updateDebris(dt);
-    if (this.state === 'play') this.checkWin();
+    if (this.state === 'play' && !this.endless) this.checkWin();
   }
 
   finish(winner, why) {
@@ -285,7 +300,7 @@ export class Match {
         p.pos.copy(base);
       }
     }
-    p.vel.set(0, 0, 0); p.yaw = 0; p.pitch = 0;
+    p.vel.set(0, 0, 0); p.yaw = 0; p.pitch = 0; p.tp++;
     p.alive = true; p.health = 100; p.flying = false; p.manning = p.inPC = p.inNest = null;
     p.planks = 0; p.keg = null; p.lastHitBy = null;
     for (const k in p.reload) p.reload[k] = 0;
@@ -357,7 +372,8 @@ export class Match {
     } else if (p.inNest) {
       const m = p.inNest;
       p.pos.set(m.pos.x + 0.35, m.nestY, 0.2); p.vel.set(0, 0, 0); p.onGround = true;
-    } else this.movePirate(p, dt, frozen);
+    } else if (p.remote) this.moveRemote(p, dt);
+    else this.movePirate(p, dt, frozen);
 
     // ---- into the sea? ----
     const wp = p.ship.toWorld(p.pos, tC);
@@ -431,12 +447,13 @@ export class Match {
       p.pos.set(c.pos.x - 1.2, c.pos.y + 0.01, c.pos.z - 0.6);
     }
     if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z)) p.pos.y += CELL;
+    p.tp++;
   }
 
   climbDown(p) {
     const m = p.inNest; p.inNest = null;
     p.pos.set(m.pos.x - 0.7, (DECK_J + 1) * CELL + 0.01, 0.6);
-    p.vel.set(0, 0, 0);
+    p.vel.set(0, 0, 0); p.tp++;
   }
 
   // ---------- planks ----------
@@ -558,6 +575,15 @@ export class Match {
       p.onGround = false;
       this.moveAxis(p, 'y', p.vel.y * sdt);
     }
+  }
+
+  // a pirate steered from another computer: take the position it sent, unless it's from
+  // before we last moved them ourselves (tp) or from a different ship
+  moveRemote(p, dt) {
+    if (p.netPos && p.netShip === p.ship.id && p.netTp === p.tp) {
+      p.pos.copy(p.netPos); p.vel.copy(p.netVel); p.onGround = p.netGround;
+    } else p.vel.set(0, 0, 0);
+    if (p.onGround && Math.hypot(p.vel.x, p.vel.z) > 0.5) p.walkPhase += dt * 9;
   }
 
   collides(s, x, y, z) {
@@ -773,7 +799,7 @@ export class Match {
           for (let up = 0; up < 8 && this.collides(sh, pos.x, pos.y, pos.z); up++) pos.y += CELL / 2;
           p.ship = sh; p.pos.copy(pos);
           p.vel.copy(sh.dirToLocal(p.flyVel)).multiplyScalar(0.5);
-          p.flying = false; p.onGround = false;
+          p.flying = false; p.onGround = false; p.tp++;
           this.emit({ type: 'land', id: p.id, ship: sh.id });
           return;
         }
@@ -868,6 +894,7 @@ export class Match {
         if (p.manning || p.inPC) this.leave(p);
         p.vel.addScaledVector(dir, 12 * f); p.vel.y += 5 * f; p.onGround = false;
         p.health -= 40 * f;
+        if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(12 * f).add(tC.set(0, 5 * f, 0)) });
       }
     }
     if (by && by.home !== s) by.stats.kegs++;
@@ -1002,6 +1029,7 @@ export class Match {
         if (p.inNest) p.inNest = null;
         p.vel.addScaledVector(dir, C.BLAST_PUSH_SPEED * f); p.vel.y += 3.5 * f; p.onGround = false;
         p.health -= 55 * f;
+        if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(C.BLAST_PUSH_SPEED * f).add(tC.set(0, 3.5 * f, 0)) });
         if (shooter && shooter.home !== p.home) { p.lastHitBy = shooter; p.lastHitT = this.t; }
       }
     }

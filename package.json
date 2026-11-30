@@ -10,8 +10,10 @@
     "test": "node tools/sim-test.mjs 2 1 && node tools/sim-test.mjs 6 1"
   },
   "dependencies": {
-    "@fontsource/pirata-one": "^5.3.0",
     "@fontsource/barlow-condensed": "^5.3.0",
+    "@fontsource/pirata-one": "^5.3.0",
+    "firebase": "^12.19.0",
+    "peerjs": "^1.5.5",
     "three": "^0.187.0"
   },
   "devDependencies": {

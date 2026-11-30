@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as C from '../config.js';
 import { makeHat } from './hats.js';
 import * as I from './items.js';
+import { OUTFITS, BEARDS, PATCHES, makePet, applyGunSkin } from './cosmetics.js';
 
 const SKIN = ['#f1c7a0', '#d9a074', '#a86f47', '#7a4a2c', '#f5d4b8'];
 
@@ -19,47 +20,68 @@ function nameTag(text, color) {
   return s;
 }
 
+// one pirate model, with whatever they're wearing. Used in games, the menu and the shop.
+export function buildPirate(p, colorHex, withTag = false) {
+  const team = new THREE.Color(colorHex);
+  const L = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const shirt = L(team), trousers = L(0x2f2a3a), skinCol = SKIN[p.id % SKIN.length], skin = L(skinCol), dark = L(0x1c1a1f);
+  const cos = p.cosmetics || {};
+  const g = new THREE.Group(), body = new THREE.Group();
+  g.add(body);
+  const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; body.add(b); return b; };
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.75, 0.22), trousers); legL.geometry.translate(0, -0.375, 0);
+  const legR = legL.clone(); legL.position.set(-0.13, 0.8, 0); legR.position.set(0.13, 0.8, 0);
+  body.add(legL, legR);
+  // outfit (always shows the ship colour somewhere)
+  const sleeve = (OUTFITS[cos.outfit] || OUTFITS.stripes)(body, shirt, !!(p.id % 2));
+  box(0.34, 0.34, 0.32, skin, 0, 1.6, 0);
+  box(0.05, 0.06, 0.02, dark, -0.08, 1.63, 0.165); box(0.05, 0.06, 0.02, dark, 0.08, 1.63, 0.165);
+  (BEARDS[cos.beard] || BEARDS.none)(body, new THREE.Color(skinCol).getHex());
+  if (cos.patch) (PATCHES[cos.patch] || PATCHES.none)(body);
+  else if (p.id % 3 === 0) box(0.1, 0.09, 0.02, dark, 0.08, 1.63, 0.17);   // some bots have a patch
+  const hat = makeHat(cos.hat || 'bandana');
+  if (cos.hat === 'bandana' || !cos.hat) hat.traverse(o => { if (o.isMesh && o.material.color.getHex() === 0x2f6fe0) o.material = shirt; });
+  hat.position.y = 1.77; body.add(hat);
+  const armMat = sleeve === 'team' ? shirt : sleeve != null ? L(sleeve) : skin;
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.58, 0.16), armMat); armL.geometry.translate(0, -0.27, 0);
+  if (sleeve != null) { const hand = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.14), skin); hand.position.y = -0.53; armL.add(hand); }
+  const armR = armL.clone(); armL.position.set(-0.34, 1.36, 0); armR.position.set(0.34, 1.36, 0);
+  body.add(armL, armR);
+  // shoulder pet
+  const pet = makePet(cos.pet);
+  if (pet) { pet.position.set(-0.3, 1.42, -0.03); pet.userData.y0 = 1.42; body.add(pet); }
+  // guns held in the right hand
+  const guns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
+  for (const k in guns) { const gm = guns[k]; applyGunSkin(gm, cos.skin); gm.rotation.x = Math.PI / 2; gm.position.set(0.02, -0.52, 0.05); gm.visible = false; armR.add(gm); }
+  // a keg in both arms, planks under one arm
+  const keg = I.powderKeg(); keg.scale.setScalar(0.8); keg.position.set(0, 0.8, 0.32); keg.visible = false; body.add(keg);
+  const planks = new THREE.Group();
+  for (let n = 0; n < 2; n++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 1.1), L(0xc79a63)); pk.position.set(-0.36, 1.0 + n * 0.06, 0.1); planks.add(pk); }
+  planks.visible = false; body.add(planks);
+  let tag = null;
+  if (withTag) { tag = nameTag(p.name, '#' + team.clone().lerp(new THREE.Color(0xffffff), 0.45).getHexString()); tag.position.y = 2.3; g.add(tag); }
+  return { g, body, legL, legR, armL, armR, guns, keg, planks, tag, pet };
+}
+
 export class PiratesView {
   constructor(scene, match, colors) {
     this.match = match;
     this.scene = scene;
+    this.colors = colors;
     this.views = match.pirates.map(p => this.build(p, colors[p.home.id]));
   }
 
+  // someone took over this pirate (or left it to a bot): new name tag and cosmetics
+  rebuild(p) {
+    const old = this.views[p.id];
+    if (old) this.scene.remove(old.g);
+    this.views[p.id] = this.build(p, this.colors[p.home.id]);
+  }
+
   build(p, colorHex) {
-    const team = new THREE.Color(colorHex);
-    const L = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-    const shirt = L(team), white = L(0xf3efe6), trousers = L(0x2f2a3a), skin = L(SKIN[p.id % SKIN.length]), dark = L(0x1c1a1f);
-    const g = new THREE.Group(), body = new THREE.Group();
-    g.add(body);
-    const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; body.add(b); return b; };
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.75, 0.22), trousers); legL.geometry.translate(0, -0.375, 0);
-    const legR = legL.clone(); legL.position.set(-0.13, 0.8, 0); legR.position.set(0.13, 0.8, 0);
-    body.add(legL, legR);
-    box(0.52, 0.6, 0.3, (p.id % 2) ? shirt : white, 0, 1.1, 0);
-    for (let s = 0; s < 3; s++) box(0.535, 0.07, 0.315, (p.id % 2) ? white : shirt, 0, 0.92 + s * 0.17, 0);
-    box(0.54, 0.08, 0.32, dark, 0, 0.83, 0);
-    box(0.34, 0.34, 0.32, skin, 0, 1.6, 0);
-    box(0.05, 0.06, 0.02, dark, -0.08, 1.63, 0.165); box(0.05, 0.06, 0.02, dark, 0.08, 1.63, 0.165);
-    if (p.id % 3 === 0) box(0.1, 0.09, 0.02, dark, 0.08, 1.63, 0.17);
-    const hat = makeHat(p.cosmetics.hat || 'bandana');
-    if (p.cosmetics.hat === 'bandana' || !p.cosmetics.hat) hat.traverse(o => { if (o.isMesh && o.material.color.getHex() === 0x2f6fe0) o.material = shirt; });
-    hat.position.y = 1.77; body.add(hat);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.58, 0.16), skin); armL.geometry.translate(0, -0.27, 0);
-    const armR = armL.clone(); armL.position.set(-0.34, 1.36, 0); armR.position.set(0.34, 1.36, 0);
-    body.add(armL, armR);
-    // guns held in the right hand
-    const guns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
-    for (const k in guns) { const gm = guns[k]; gm.rotation.x = Math.PI / 2; gm.position.set(0.02, -0.52, 0.05); gm.visible = false; armR.add(gm); }
-    // a keg in both arms, planks under one arm
-    const keg = I.powderKeg(); keg.scale.setScalar(0.8); keg.position.set(0, 0.8, 0.32); keg.visible = false; body.add(keg);
-    const planks = new THREE.Group();
-    for (let n = 0; n < 2; n++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 1.1), L(0xc79a63)); pk.position.set(-0.36, 1.0 + n * 0.06, 0.1); planks.add(pk); }
-    planks.visible = false; body.add(planks);
-    const tag = nameTag(p.name, '#' + team.clone().lerp(new THREE.Color(0xffffff), 0.45).getHexString());
-    tag.position.y = 2.3; g.add(tag);
-    this.scene.add(g);
-    return { g, body, legL, legR, armL, armR, guns, keg, planks, tag };
+    const v = buildPirate(p, colorHex, true);
+    this.scene.add(v.g);
+    return v;
   }
 
   update(t, localId, camPos) {
@@ -86,6 +108,7 @@ export class PiratesView {
       for (const k in v.guns) v.guns[k].visible = !p.keg && !p.manning && !p.inPC && k === gunId;
       v.keg.visible = !!p.keg;
       v.planks.visible = p.planks > 0 && !p.keg;
+      if (v.pet) v.pet.userData.anim(t + p.id * 1.7);
       if (p.keg) { v.armL.rotation.x = v.armR.rotation.x = -1.2; }
       else if (p.manning || p.inPC) { v.armR.rotation.x = -0.9; v.armL.rotation.x = -0.9; }
       else if (p.defuseT > 0) { v.armR.rotation.x = -1.4 + Math.sin(t * 20) * 0.2; v.armL.rotation.x = -1.2; }

@@ -12,6 +12,7 @@ const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const cyl = (rt, rb, h, seg = 8) => new THREE.CylinderGeometry(rt, rb, h, seg);
 
 export const HATS = {
+  none: () => {},   // bare head (used by the shop's outfit previews)
   tricorn: g => {
     add(g, cyl(0.34, 0.36, 0.12, 3), 0x26201c, 0, 0.06, 0, 0, Math.PI / 6);
     add(g, cyl(0.355, 0.37, 0.03, 3), 0xc99a3c, 0, 0.115, 0, 0, Math.PI / 6);

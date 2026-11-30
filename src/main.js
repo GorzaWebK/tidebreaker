@@ -6,12 +6,17 @@ import { Match } from './sim.js';
 import { BotDirector } from './bot.js';
 import { createScene } from './render/scene.js';
 import { ShipView } from './render/shipview.js';
-import { PiratesView, KegsView } from './render/piratesview.js';
+import { PiratesView, KegsView, buildPirate } from './render/piratesview.js';
+import { makePet, applyGunSkin } from './render/cosmetics.js';
 import { Fx } from './render/fx.js';
 import * as I from './render/items.js';
 import { makeHat } from './render/hats.js';
 import { Audio } from './audio.js';
 import * as A from './account.js';
+import { HostSession, ClientSession } from './net/session.js';
+import { Tutorial } from './tutorial.js';
+import { rooms } from './net/rooms.js';
+import { cleanRoomCode } from './net/transport.js';
 
 const $ = id => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -48,7 +53,7 @@ function buildMenuWorld() {
   const root = new THREE.Group(); W.scene.add(root);
   const m = new Match({ ships: 2, spectate: true, countdown: 1e9 });
   const views = m.ships.map(s => new ShipView(root, s, colorsFor()[s.id]));
-  const avatar = new PiratesView(root, { pirates: [Object.assign(m.pirates[0], { name: account.name, cosmetics: { hat: account.hat } })] }, colorsFor());
+  const avatar = new PiratesView(root, { pirates: [Object.assign(m.pirates[0], { name: account.name, cosmetics: A.cosmeticsOf(account) })] }, colorsFor());
   const p = m.pirates[0];
   p.alive = true; p.pos.set(-3.9, (C.DECK_J + 1) * C.CELL, 0.3); p.yaw = -2.95;
   menuWorld = { root, m, views, avatar };
@@ -56,7 +61,7 @@ function buildMenuWorld() {
 function dropMenuWorld() { if (!menuWorld) return; W.scene.remove(menuWorld.root); menuWorld = null; }
 
 // ---------------- screens ----------------
-const screens = ['home', 'setup', 'soon', 'shop', 'account', 'how', 'settings', 'loading', 'hud', 'pause', 'results'];
+const screens = ['home', 'setup', 'soon', 'lobby', 'shop', 'account', 'how', 'settings', 'loading', 'hud', 'pause', 'results'];
 let current = 'home', returnTo = 'home';
 function show(name) {
   for (const s of screens) $(s).classList.toggle('hidden', s !== name && !(name === 'pause' && s === 'hud'));
@@ -71,7 +76,7 @@ function refreshHome() {
   $('coinCount').textContent = account.doubloons.toLocaleString();
   $('meName').textContent = account.name;
   const st = account.stats;
-  $('recordNote').innerHTML = st.matches ? `${st.wins} <b>wins</b><br>${st.knockouts} knocked out<br>${st.planks} planks nailed` : `No battles yet.<br><b>Set sail!</b>`;
+  $('recordNote').innerHTML = st.matches ? `${st.wins} <b>wins</b><br>${st.knockouts} knocked out<br>${st.planks} planks nailed` : account.tutorialDone ? `No battles yet.<br><b>Set sail!</b>` : `New here?<br><button class="linkish" data-go="tutorial">Try the tutorial</button>`;
   if (menuWorld && menuWorld.avatar) {
     W.scene.remove(menuWorld.root);
     buildMenuWorld();
@@ -97,7 +102,8 @@ document.addEventListener('click', e => {
   if (!b) return;
   audio.start(); audio.click();
   const go = b.dataset.go;
-  if (go === 'quick') startGame({ ships: 2, difficulty: 'normal' });
+  if (go === 'quick') quickPlay();
+  else if (go === 'tutorial') startGame({ ships: 2, difficulty: 'easy', tutorial: true });
   else if (go === 'setup' || go === 'practice') {
     setupMode = go === 'setup' ? 'make' : 'practice';
     $('setupTitle').textContent = setupMode === 'make' ? 'Make a game' : 'Practice';
@@ -105,11 +111,152 @@ document.addEventListener('click', e => {
     $('onlineHint').classList.toggle('hidden', setupMode !== 'make');
     show('setup');
   }
-  else if (go === 'join') { $('soonText').textContent = 'Joining a friend with a code is the next thing being built. Until then, try a practice game against bots.'; show('soon'); }
+  else if (go === 'join') joinOnline($('joinCode').value);
   else if (go === 'back') show(game && game.paused ? 'pause' : (returnTo === 'pause' && game ? 'pause' : 'home'));
   else show(go);
 });
-$('startBtn').addEventListener('click', () => startGame({ ships: setup.ships, difficulty: setup.difficulty }));
+$('startBtn').addEventListener('click', () => {
+  if (setupMode === 'make') hostOnline({ ships: setup.ships, difficulty: setup.difficulty, pub: setup.vis === 'public' }, false);
+  else startGame({ ships: setup.ships, difficulty: setup.difficulty });
+});
+$('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') { audio.start(); joinOnline($('joinCode').value); } });
+
+// ---------------- online ----------------
+let net = null;   // the HostSession or ClientSession we're in, if any
+const myCos = () => A.cosmeticsOf(account);
+
+// a message panel with buttons: [label, onClick, big?]
+function notice(title, text, buttons = [['Back', () => show('home')]]) {
+  $('soonTitle').textContent = title; $('soonText').innerHTML = text;
+  const row = $('soonRow'); row.innerHTML = '';
+  for (const [label, fn, big] of buttons) { const b = document.createElement('button'); b.className = 'b ' + (big ? 'big' : 'small'); b.textContent = label; b.onclick = () => { audio.click(); fn(); }; row.appendChild(b); }
+  show('soon');
+}
+
+function leaveOnline() { if (net) { try { net.close(); } catch (e) { /* gone */ } net = null; } }
+
+function hostHooks() {
+  return {
+    onLobby: st => { if (current === 'lobby') renderLobby(st); lobbyState = st; },
+    onStart: () => {},
+    onRoster: id => { if (game) game.pirates.rebuild(game.match.pirates[id]); },
+    onPlayers: msg => { if (game) game.toast(msg); },
+  };
+}
+
+async function hostOnline(opts, autoStart) {
+  leaveOnline();
+  notice('Making your game', 'Getting a game code from the harbour master…', [['Cancel', () => { leaveOnline(); show('home'); }]]);
+  const h = new HostSession({ ...opts, name: account.name, cos: myCos() }, hostHooks());
+  net = h;
+  try { await h.open(); }
+  catch (e) {
+    if (net !== h) return;
+    net = null;
+    notice("Couldn't go online", `${e.message} You can still play against bots.`, [['Back', () => show('home')], ['Practice', () => startGame({ ships: opts.ships, difficulty: opts.difficulty }), true]]);
+    return;
+  }
+  if (net !== h) { h.close(); return; }
+  if (autoStart) hostStartMatch();
+  else { lobbyState = h.lobbyState('host'); show('lobby'); renderLobby(lobbyState); }
+}
+
+function hostStartMatch() {
+  if (!net || net.role !== 'host') return;
+  if (net.match) net.endMatch();
+  const m = net.start();
+  startGame({ ships: net.opts.ships, difficulty: net.opts.difficulty, match: m, online: true });
+}
+
+async function joinOnline(raw) {
+  const code = cleanRoomCode(raw);
+  if (code.length < 4) { notice('Join a game', 'Type in the 5-letter code your friend gives you, then press join.'); return; }
+  leaveOnline();
+  notice('Joining', `Looking for game <b>${code}</b>…`, [['Cancel', () => { leaveOnline(); show('home'); }]]);
+  const ok = await connectTo(code);
+  if (!ok.ok) notice("Couldn't join", ok.why, [['Back', () => show('home')]]);
+}
+
+function clientHooks(c) {
+  return {
+    onLobby: st => { if (net !== c) return; lobbyState = st; if (!game) { show('lobby'); renderLobby(st); } },
+    onStart: (m, msg) => { if (net !== c) return; startGame({ ships: msg.ships, difficulty: msg.diff, match: m, online: true, late: !!msg.late }); },
+    onRoster: id => { if (game) { game.pirates.rebuild(game.match.pirates[id]); const p = game.match.pirates[id]; game.toast(p.isBot ? `${p.name} left (a bot takes over)` : `${p.name} joined`); } },
+    onEnd: why => {
+      if (net !== c) return;
+      net = null;
+      if (game) { W.scene.remove(game.root); W.camera.remove(game.vm); game = null; buildMenuWorld(); }
+      if (document.pointerLockElement) document.exitPointerLock();
+      notice('Game over', why, [['Main menu', () => show('home'), true]]);
+    },
+  };
+}
+
+async function connectTo(code) {
+  const c = new ClientSession(null);
+  c.hooks = clientHooks(c);
+  net = c;
+  try { await c.join(code, account.name, myCos()); }
+  catch (e) { if (net === c) net = null; return { ok: false, why: e.message }; }
+  // the host answers with the lobby, the game, or why not
+  const t0 = performance.now();
+  while (net === c && !c.lobby && !c.match && !c.endWhy && performance.now() - t0 < 8000) await new Promise(r => setTimeout(r, 100));
+  if (net !== c) return { ok: true };
+  if (c.endWhy || (!c.lobby && !c.match)) { const why = c.endWhy || 'The host didn\'t answer.'; c.close(); net = null; return { ok: false, why }; }
+  return { ok: true };
+}
+
+// "Set sail": join a public game with room, or start one for others to drop into
+async function quickPlay() {
+  leaveOnline();
+  let cancelled = false;
+  notice('Finding a game', 'Looking for a public game to join…', [['Cancel', () => { cancelled = true; leaveOnline(); show('home'); }]]);
+  const listed = await rooms.connect();
+  if (cancelled) return;
+  if (listed) {
+    for (const r of rooms.joinable().slice(0, 3)) {
+      $('soonText').innerHTML = `Joining ${r.host}'s game…`;
+      const ok = await connectTo(r.code);
+      if (cancelled) { leaveOnline(); return; }
+      if (ok.ok) return;
+    }
+  }
+  if (cancelled) return;
+  // nobody about: start a public game with bots; anyone who comes along drops straight in
+  hostOnline({ ships: 2, difficulty: 'normal', pub: listed }, true);
+}
+
+let lobbyState = null;
+function renderLobby(st) {
+  if (!st) return;
+  const isHost = net && net.role === 'host';
+  $('lobbyCode').textContent = st.code;
+  $('hostOpts').classList.toggle('hidden', !isHost);
+  $('lobbyStart').classList.toggle('hidden', !isHost);
+  const L = C.LAYOUTS[st.ships], colors = colorsFor();
+  $('lobbyHint').innerHTML = isHost
+    ? `Give your friends the code. They type it into the box on the main menu. ${st.pub ? 'Anyone can find this game from <b>Set sail</b> too.' : 'Only people with the code can join.'} Bots fill any empty spots.`
+    : `Waiting for the host to start. Click a ship to swap crews.`;
+  for (const [id, key] of [['lobbyShips', 'ships'], ['lobbyVis', 'vis']]) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', key === 'ships' ? Number(b.dataset.v) === st.ships : b.dataset.v === (st.pub ? 'public' : 'private')));
+  $('lobbyShipsList').innerHTML = Array.from({ length: st.ships }, (_, s) => {
+    const crew = st.players.filter(p => p.ship === s);
+    const mine = crew.some(p => p.you || (isHost && p.host));
+    const rows = crew.map(p => `<div class="who">${p.name.replace(/</g, '')}${p.host ? ' <span class="host">host</span>' : ''}</div>`).join('')
+      + Array.from({ length: Math.max(0, L.crew - crew.length) }, () => '<div class="who bot">bot</div>').join('');
+    return `<button class="lship${mine ? ' mine' : ''}${crew.length >= L.crew ? ' full' : ''}" data-ship="${s}"><h4 style="color:${colors[s]}">${C.SHIP_NAMES[s]}</h4>${rows}${mine ? '' : crew.length < L.crew ? '<div class="join">Click to join this crew</div>' : ''}</button>`;
+  }).join('');
+}
+$('lobbyShipsList').addEventListener('click', e => {
+  const b = e.target.closest('.lship'); if (!b || !net) return;
+  audio.click();
+  const s = Number(b.dataset.ship);
+  if (net.role === 'host') net.pick(net.players[0], s); else net.pick(s);
+});
+$('lobbyShips').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setShips(Number(b.dataset.v)); } });
+$('lobbyVis').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setPublic(b.dataset.v === 'public'); } });
+$('lobbyStart').addEventListener('click', () => { audio.click(); hostStartMatch(); });
+$('lobbyLeave').addEventListener('click', () => { audio.click(); leaveOnline(); show('home'); });
+$('copyCode').addEventListener('click', () => { try { navigator.clipboard.writeText($('lobbyCode').textContent); $('copyCode').textContent = 'Copied'; setTimeout(() => { $('copyCode').textContent = 'Copy'; }, 1500); } catch (e) { /* no clipboard */ } });
 
 // ---------------- account ----------------
 function refreshAccount() {
@@ -145,63 +292,99 @@ function applySettings() {
 }
 
 // ---------------- shop ----------------
-let shopState = null, shopPick = account.hat;
+let shopState = null, shopTab = 'hats', shopPick = A.SHOP[0].items.find(it => A.wearing(account, it)) || A.SHOP[0].items[0];
+const tabItems = () => A.SHOP.find(t => t.tab === shopTab).items;
 function openShop() {
   for (const el of document.querySelectorAll('.coinCount2')) el.textContent = account.doubloons.toLocaleString();
-  $('shelf').innerHTML = A.HAT_SHOP.map(h => {
-    const owned = account.owned.includes(h.id) || !A.PRICES_FINAL;
-    const tag = account.hat === h.id ? '<div class="tag">Wearing</div>' : owned ? `<div class="tag">${A.PRICES_FINAL ? 'Owned' : 'Free to try'}</div>` : `<div class="tag"><span class="coin"></span> ${h.price}</div>`;
-    return `<div class="item${shopPick === h.id ? ' sel' : ''}${account.hat === h.id ? ' worn' : ''}" data-hat="${h.id}"><div class="slot" data-hat="${h.id}"></div><div class="nm">${h.name}</div>${tag}</div>`;
+  document.querySelectorAll('#shop .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === shopTab));
+  $('shelf').innerHTML = tabItems().map((it, n) => {
+    const worn = A.wearing(account, it), owned = A.owns(account, it);
+    const tag = worn ? '<div class="tag">Wearing</div>' : owned ? '<div class="tag">Owned</div>' : `<div class="tag${account.doubloons < it.price ? ' poor' : ''}"><span class="coin"></span> ${it.price.toLocaleString()}</div>`;
+    return `<div class="item${shopPick === it ? ' sel' : ''}${worn ? ' worn' : ''}" data-n="${n}"><div class="slot" data-n="${n}"></div><div class="nm">${it.name}</div>${tag}</div>`;
   }).join('');
   shopPreview();
   if (!shopState) startShop3d();
   else shopState.refresh();
 }
 function shopPreview() {
-  const h = A.HAT_SHOP.find(x => x.id === shopPick);
-  $('prevName').textContent = h.name;
-  $('prevText').textContent = A.PRICES_FINAL ? '' : "Prices aren't set yet, so every hat is free to try for now.";
+  const it = shopPick, worn = A.wearing(account, it), owned = A.owns(account, it);
+  $('prevName').textContent = it.name;
+  const what = { hat: 'hat', outfit: 'outfit', beard: 'beard', patch: 'look', pet: 'pet', skin: 'gun skin' }[it.slot];
+  $('prevText').textContent = worn ? `You're wearing this.` : owned ? (it.price ? 'You own this.' : 'Free for everyone.') : account.doubloons >= it.price ? `${it.price.toLocaleString()} doubloons. Only you see it on your own screen in the shop, but everyone sees it in battle.` : `You need ${(it.price - account.doubloons).toLocaleString()} more doubloons. Win battles, knock pirates out and patch your ship to earn them.`;
   const b = $('buyBtn');
-  if (account.hat === h.id) { b.textContent = 'Wearing it'; b.disabled = true; }
-  else { b.textContent = 'Wear this hat'; b.disabled = false; }
+  if (worn) { b.textContent = 'Wearing it'; b.disabled = true; }
+  else if (owned) { b.textContent = it.slot === 'skin' ? 'Use this skin' : it.slot === 'pet' ? (it.id === 'none' ? 'Leave pets at home' : 'Take this pet') : `Wear this ${what}`; b.disabled = false; }
+  else { b.innerHTML = `Buy for <span class="coin"></span> ${it.price.toLocaleString()}`; b.disabled = account.doubloons < it.price; }
 }
-$('shelf').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; audio.click(); shopPick = it.dataset.hat; openShop(); });
+document.querySelectorAll('#shop .tab').forEach(b => b.addEventListener('click', () => {
+  audio.click(); shopTab = b.dataset.tab;
+  shopPick = tabItems().find(it => A.wearing(account, it)) || tabItems()[0];
+  openShop();
+}));
+$('shelf').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; audio.click(); shopPick = tabItems()[Number(it.dataset.n)]; openShop(); });
 $('buyBtn').addEventListener('click', () => {
-  if (!account.owned.includes(shopPick)) account.owned.push(shopPick);
-  account.hat = shopPick; A.saveAccount(account); audio.sparkle(null); openShop();
+  const it = shopPick;
+  if (!A.owns(account, it)) {
+    if (account.doubloons < it.price) return;
+    account.doubloons -= it.price; account.owned.push(A.itemKey(it));
+    audio.sparkle(null);
+  } else audio.click();
+  account[it.slot] = it.id; A.saveAccount(account); openShop();
 });
-document.querySelectorAll('.soonTab').forEach(t => t.addEventListener('click', () => { $('soonText').textContent = 'More cosmetics are coming soon: outfits, beards and eyepatches, shoulder pets and gun skins.'; show('soon'); }));
+// the cosmetics to show on the shop's pirate: what you wear, with the picked item tried on
+const tryOn = () => ({ ...A.cosmeticsOf(account), [shopPick.slot]: shopPick.id });
 function startShop3d() {
   const r = new THREE.WebGLRenderer({ canvas: $('shop3d'), antialias: true });
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; r.setScissorTest(true);
+  // the little spinning previews go on a see-through canvas above the paper cards
+  const over = new THREE.WebGLRenderer({ canvas: $('shop3dTop'), antialias: true, alpha: true });
+  over.setPixelRatio(Math.min(2, devicePixelRatio)); over.outputColorSpace = THREE.SRGBColorSpace; over.setClearColor(0x000000, 0); over.setScissorTest(true);
   const s = new THREE.Scene(); s.background = new THREE.Color('#1c1008');
   const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
   s.add(new THREE.HemisphereLight(0xffe2b8, 0x2a1408, 0.75));
   const lamp = new THREE.PointLight(0xffc870, 40, 14, 1.6); lamp.position.set(-1, 3, 2.5); lamp.castShadow = true; s.add(lamp);
   const rim = new THREE.DirectionalLight(0x9fc4ff, 0.8); rim.position.set(-4, 3, -3); s.add(rim);
-  const tex = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = c.height = 4; return c; })());
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshLambertMaterial({ color: 0x7a5232 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(20, 6), new THREE.MeshLambertMaterial({ color: 0x4a2c18 })); wall.position.set(0, 3, -2); s.add(wall);
   const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 0.12, 12), new THREE.MeshLambertMaterial({ color: 0x4a2e1a, flatShading: true })); pl.position.set(-2.05, 0.06, 0); s.add(pl);
+  const fakePirate = (cos, id = 1) => ({ id, name: account.name, cosmetics: cos, home: { id: 0 } });
   let avatar = null;
-  const fake = { pirates: [] };
   function makeAvatar() {
-    if (avatar) s.remove(avatar.views[0].g);
-    const pp = { id: 0, name: account.name, cosmetics: { hat: shopPick }, home: { id: 0 }, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, walkPhase: 0, gun: () => 'musket', planks: 0 };
-    avatar = new PiratesView(s, { pirates: [pp] }, colorsFor());
-    const g = avatar.views[0].g; g.position.set(-2.05, 0.12, 0); g.rotation.y = 0.45; avatar.views[0].tag.visible = false;
-    for (const k in avatar.views[0].guns) avatar.views[0].guns[k].visible = k === 'musket';
-    avatar.views[0].armR.rotation.x = -0.3;
+    if (avatar) s.remove(avatar.g);
+    avatar = buildPirate(fakePirate(tryOn()), colorsFor()[0]);
+    avatar.g.position.set(-2.05, 0.12, 0); avatar.g.rotation.y = shopTab === 'pets' ? 1.1 : 0.45;
+    for (const k in avatar.guns) avatar.guns[k].visible = k === 'musket';
+    avatar.armR.rotation.x = shopTab === 'skins' ? -1.2 : -0.3;
+    s.add(avatar.g);
   }
   makeAvatar();
-  const slots = () => [...document.querySelectorAll('.slot')].map((el, i) => {
+  // one little scene per shelf item, framed on the part of a pirate that item changes
+  const slotScene = (it) => {
     const sc = new THREE.Scene();
     sc.add(new THREE.HemisphereLight(0xfff4e0, 0x6a4a30, 1.6));
     const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(1, 2, 2); sc.add(d);
-    const hat = makeHat(el.dataset.hat); sc.add(hat);
-    const c = new THREE.PerspectiveCamera(30, 130 / 96, 0.1, 20); c.position.set(0, 0.55, 1.55); c.lookAt(0, 0.12, 0);
-    return { el, sc, hat, c, phase: i * 0.7 };
-  });
+    const c = new THREE.PerspectiveCamera(30, 130 / 96, 0.1, 20);
+    let spin, anim = null;
+    if (it.slot === 'hat') { spin = makeHat(it.id); c.position.set(0, 0.55, 1.55); c.lookAt(0, 0.12, 0); }
+    else if (it.slot === 'skin') {
+      spin = new THREE.Group(); const gun = I.musket(); applyGunSkin(gun, it.id); gun.rotation.y = Math.PI / 2; spin.add(gun);
+      c.position.set(0, 0.3, 2.35); c.lookAt(0, 0, 0);
+    } else if (it.slot === 'pet' && it.id !== 'none') {
+      spin = makePet(it.id); spin.scale.setScalar(2.2); anim = spin.userData.anim; spin.userData.y0 = -0.3;
+      c.position.set(0, 0.25, 1.9); c.lookAt(0, 0.1, 0);
+    } else {
+      const cos = { ...A.DEFAULTS, hat: it.slot === 'outfit' ? 'none' : 'bandana', [it.slot]: it.id };
+      const v = buildPirate(fakePirate(cos, 1), colorsFor()[0]);
+      for (const k in v.guns) v.guns[k].visible = false;
+      spin = v.g;
+      if (it.slot === 'outfit') { c.position.set(0, 1.12, 1.75); c.lookAt(0, 1.05, 0); }
+      else { c.position.set(0, 1.62, 1.15); c.lookAt(0, 1.52, 0); }
+    }
+    sc.add(spin);
+    // hats spin all the way round; everything else sways so you see the front
+    return { sc, c, spin, anim, sway: it.slot !== 'hat', base: it.slot === 'pet' ? 0.5 : 0 };
+  };
+  const slots = () => [...document.querySelectorAll('#shelf .slot')].map((el, i) => ({ el, ...slotScene(tabItems()[Number(el.dataset.n)]), phase: i * 0.7 }));
   let list = slots(), t = 0;
   shopState = {
     refresh() { list = slots(); makeAvatar(); },
@@ -212,12 +395,20 @@ function startShop3d() {
       cam.aspect = w / h; cam.position.set(-1.6, 1.4, 5.6); cam.lookAt(-2.05, 1.2, 0);
       cam.setViewOffset(w, h, -w * 0.36, h * 0.1, w, h);
       r.setScissor(0, 0, w, h); r.setViewport(0, 0, w, h);
+      if (avatar.pet) avatar.pet.userData.anim(t);
       r.render(s, cam);
+      // the shelf scrolls, so only draw the part of each item that's inside it
+      const sh = $('shelf').getBoundingClientRect();
+      over.setSize(w, h, false);
+      over.setScissor(0, 0, w, h); over.clear();
       for (const sl of list) {
-        const b = sl.el.getBoundingClientRect(), y = h - b.bottom;
-        r.setScissor(b.left, y, b.width, b.height); r.setViewport(b.left, y, b.width, b.height);
-        sl.hat.rotation.y = t * 1.3 + sl.phase;
-        r.autoClear = false; r.clearDepth(); r.render(sl.sc, sl.c); r.autoClear = true;
+        const b = sl.el.getBoundingClientRect();
+        const top = Math.max(b.top, sh.top), bottom = Math.min(b.bottom, sh.bottom);
+        if (bottom <= top) continue;
+        over.setScissor(b.left, h - bottom, b.width, bottom - top); over.setViewport(b.left, h - b.bottom, b.width, b.height);
+        sl.spin.rotation.y = sl.sway ? sl.base + Math.sin(t * 0.9 + sl.phase) * 0.6 : t * 1.3 + sl.phase;
+        if (sl.anim) sl.anim(t + sl.phase);
+        over.autoClear = false; over.clearDepth(); over.render(sl.sc, sl.c); over.autoClear = true;
       }
     },
   };
@@ -255,11 +446,15 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === W.renderer.domElement || P.has('test');
   if (!locked && game && current === 'hud' && game.match.state !== 'over' && !game.noLock) pause();
 });
-function pause() { if (!game) return; game.paused = true; show('pause'); }
+function pause() { if (!game) return; game.paused = !game.net; show('pause'); }
 function resume() { if (!game) return; game.paused = false; show('hud'); W.renderer.domElement.requestPointerLock?.(); }
 $('resume').addEventListener('click', resume);
 $('quit').addEventListener('click', () => endGame(false));
-$('again').addEventListener('click', () => startGame(game ? game.opts : { ships: 2, difficulty: 'normal' }));
+$('again').addEventListener('click', () => {
+  if (net && net.role === 'host') hostStartMatch();
+  else if (net) { $('again').disabled = true; $('again').textContent = 'Waiting for the host…'; }
+  else startGame(game ? { ships: game.opts.ships, difficulty: game.opts.difficulty } : { ships: 2, difficulty: 'normal' });
+});
 $('toMenu').addEventListener('click', () => endGame(false));
 
 // ---------------- a game ----------------
@@ -281,7 +476,8 @@ async function startGame(opts) {
   show('loading');
   $('tipText').innerHTML = TIPS[(Math.random() * TIPS.length) | 0];
   const L = C.LAYOUTS[opts.ships];
-  $('loadInfo').innerHTML = `Practice &middot; <b>${opts.ships} ships</b><br>${L.crew} pirates per ship &middot; bots fill the gaps`;
+  $('loadInfo').innerHTML = opts.tutorial ? 'Tutorial &middot; take your time, nobody fires back' : `${opts.online ? `Online &middot; game <b>${net ? net.code : ''}</b>` : 'Practice'} &middot; <b>${opts.ships} ships</b><br>${L.crew} pirates per ship &middot; bots fill the gaps`;
+  $('again').disabled = false; $('again').textContent = 'Play again';
   const step = async (pct) => {
     $('loadBar').style.width = pct + '%'; $('loadPct').textContent = pct + '%';
     $('loadStatus').textContent = LOAD_LINES[Math.min(LOAD_LINES.length - 1, Math.floor(pct / 18))];
@@ -290,7 +486,7 @@ async function startGame(opts) {
   await step(5);
   dropMenuWorld();
   const spectate = P.has('spectate') || opts.spectate;
-  const match = new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: { hat: account.hat }, spectate, humanShip: 0 });
+  const match = opts.match || new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: myCos(), spectate, humanShip: 0, endless: !!opts.tutorial, countdown: opts.tutorial ? 0.5 : undefined });
   await step(25);
   const root = new THREE.Group(); W.scene.add(root);
   const colors = colorsFor();
@@ -300,7 +496,9 @@ async function startGame(opts) {
   const kegs = new KegsView(root, match);
   const fx = new Fx(root, colors);
   await step(85);
-  game = new Game(match, opts, { root, views, pirates, kegs, fx, colors });
+  game = new Game(match, opts, { root, views, pirates, kegs, fx, colors, net: opts.online ? net : null });
+  if (opts.late) game.toast('You took over a bot. Welcome aboard!');
+  if (opts.tutorial) game.tutorial = new Tutorial(game);
   await step(100);
   await new Promise(r => setTimeout(r, 250));
   show('hud');
@@ -309,6 +507,8 @@ async function startGame(opts) {
 }
 
 function endGame(fromResults) {
+  leaveOnline();
+  if (game && game.tutorial) game.tutorial.close();
   if (game) { W.scene.remove(game.root); W.camera.remove(game.vm); game = null; }
   if (document.pointerLockElement) document.exitPointerLock();
   buildMenuWorld();
@@ -328,6 +528,7 @@ class Game {
     this.vmGuns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
     for (const k in this.vmGuns) { const g = this.vmGuns[k]; g.position.set(0.24, -0.25, -0.55); g.scale.setScalar(0.75); g.visible = false; this.vm.add(g); }
     this.vmGuns.flintlock.scale.setScalar(0.85);
+    if (this.local) for (const k in this.vmGuns) applyGunSkin(this.vmGuns[k], (this.local.cosmetics || {}).skin);
     this.vmKeg = I.powderKeg(); this.vmKeg.position.set(0, -0.85, -0.8); this.vmKeg.scale.setScalar(0.8); this.vmKeg.visible = false; this.vm.add(this.vmKeg);
     this.vmPlanks = new THREE.Group();
     for (let n = 0; n < 2; n++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.6), new THREE.MeshLambertMaterial({ color: 0xc79a63 })); pk.position.set(-0.3, -0.3 + n * 0.03, -0.55); pk.rotation.y = 0.25; this.vmPlanks.add(pk); }
@@ -346,13 +547,20 @@ class Game {
   // ---------- per frame ----------
   frame(dt) {
     const m = this.match, p = this.local;
-    if (!this.paused) {
+    if (!this.paused || this.net) {
       this.acc += Math.min(dt, 0.1);
       while (this.acc >= 1 / 60) {
         this.acc -= 1 / 60;
         if (p) this.readInput(p);
-        this.bots.update(1 / 60);
-        m.update(1 / 60);
+        if (this.net && this.net.role === 'client') {
+          // someone else is hosting: they run the match, we keep our copy up to date
+          this.net.step(1 / 60);
+        } else {
+          if (this.net) this.net.beforeTick();
+          if (!this.tutorial) this.bots.update(1 / 60);   // in the tutorial everyone else just stands about
+          m.update(1 / 60);
+          if (this.net) this.net.afterTick();
+        }
         this.handleEvents();
       }
     }
@@ -370,6 +578,7 @@ class Game {
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.1; this.updateHud(); }
     this.updateLiveHud(t);
+    if (this.tutorial) this.tutorial.update(dt);
     if (m.state === 'over' && m.overT > 3 && !this.resultsShown) this.showResults();
   }
 
@@ -506,6 +715,7 @@ class Game {
     const name = id => { const q = m.pirates[id]; return q ? `<span style="color:${this.colors[q.home.id]}">${q.isLocal ? 'You' : q.name}</span>` : ''; };
     const camPos = W.camera.position;
     for (const e of m.events) {
+      if (this.tutorial) this.tutorial.event(e);
       switch (e.type) {
         case 'fire': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (e.pos.distanceTo(camPos) < 10) this.shake = Math.max(this.shake, 0.25); break;
         case 'impact':
@@ -569,6 +779,10 @@ class Game {
     this.feed = this.feed.slice(0, 5);
     $('feed').innerHTML = this.feed.map(f => `<div>${f.html}</div>`).join('');
   }
+  finishTutorial() {
+    account.tutorialDone = true; A.saveAccount(account);
+    endGame(false);
+  }
   toast(text) { const el = $('toast'); el.textContent = text; el.style.opacity = 1; clearTimeout(this.toastT); this.toastT = setTimeout(() => { el.style.opacity = 0; }, 1800); }
   big(text, secs) { const el = $('big'); el.textContent = text; clearTimeout(this.bigT); this.bigT = setTimeout(() => { el.textContent = ''; }, secs * 1000); }
   // your cannonball landed on another ship
@@ -600,8 +814,8 @@ class Game {
       const left = s.intactPlatforms().length;
       el.querySelector('.plats').innerHTML = [0, 1, 2, 3].map(i => `<span class="plat${i < left ? '' : ' gone'}"></span>`).join('') + (m.n === 2 ? `<span style="margin-left:6px">${left} respawn${left === 1 ? '' : 's'} left</span>` : '');
     }
-    const left = Math.max(0, C.MATCH_TIME - m.time);
-    $('clock').textContent = m.state === 'countdown' ? Math.ceil(m.countdown) : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    const left = m.endless ? 0 : Math.max(0, C.MATCH_TIME - m.time);
+    $('clock').textContent = m.endless ? '–' : m.state === 'countdown' ? Math.ceil(m.countdown) : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     if (m.state === 'countdown' && m.countdown < 3.4) $('big').textContent = Math.ceil(m.countdown);
     for (const f of this.feed) f.t -= 0.1;
     if (this.feed.length && this.feed[this.feed.length - 1].t <= 0) { this.feed.pop(); $('feed').innerHTML = this.feed.map(f => `<div>${f.html}</div>`).join(''); }
@@ -757,5 +971,5 @@ show('home');
 requestAnimationFrame(loop);
 
 // handy for testing in the browser console
-window.__tb = { get game() { return game; }, startGame, show };
-if (P.has('autostart')) startGame({ ships: Number(P.get('ships') || 2), difficulty: P.get('diff') || 'normal', spectate: P.has('spectate') });
+window.__tb = { get game() { return game; }, get net() { return net; }, startGame, show, hostOnline, joinOnline, hostStartMatch, quickPlay };
+if (P.has('autostart')) startGame({ ships: Number(P.get('ships') || 2), difficulty: P.get('diff') || 'normal', spectate: P.has('spectate'), tutorial: P.has('tutorial') });

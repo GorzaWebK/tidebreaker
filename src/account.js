@@ -3,21 +3,71 @@
 const KEY = 'tidebreaker.account.v1';
 const SKEY = 'tidebreaker.settings.v1';
 
-export const HAT_SHOP = [
-  { id: 'tricorn', name: 'Tricorn', price: 0 },
-  { id: 'bandana', name: 'Bandana', price: 0 },
-  { id: 'bicorne', name: 'Bicorne with plume', price: 300 },
-  { id: 'captain', name: "Captain's hat", price: 500 },
-  { id: 'straw', name: 'Straw hat', price: 150 },
-  { id: 'beanie', name: "Fisherman's beanie", price: 120 },
-  { id: 'tophat', name: 'Top hat', price: 400 },
-  { id: 'admiral', name: "Admiral's plume", price: 900 },
+// Everything in the shop. `slot` is what it replaces on your pirate (a beard and a patch can
+// be worn together). Prices are in doubloons; free things everyone starts with.
+// A match pays about 300 doubloons on average (tools/payout-sim.mjs), so cheap things take
+// about one match, the middle ones a few, and the best ones around 7 to 10.
+export const SHOP = [
+  { tab: 'hats', label: 'Hats', items: [
+    { slot: 'hat', id: 'tricorn', name: 'Tricorn', price: 0 },
+    { slot: 'hat', id: 'bandana', name: 'Bandana', price: 0 },
+    { slot: 'hat', id: 'beanie', name: "Fisherman's beanie", price: 150 },
+    { slot: 'hat', id: 'straw', name: 'Straw hat', price: 200 },
+    { slot: 'hat', id: 'bicorne', name: 'Bicorne with plume', price: 600 },
+    { slot: 'hat', id: 'tophat', name: 'Top hat', price: 800 },
+    { slot: 'hat', id: 'captain', name: "Captain's hat", price: 1200 },
+    { slot: 'hat', id: 'admiral', name: "Admiral's plume", price: 2000 },
+  ] },
+  { tab: 'outfits', label: 'Outfits', items: [
+    { slot: 'outfit', id: 'stripes', name: 'Striped shirt', price: 0 },
+    { slot: 'outfit', id: 'rags', name: 'Patched rags', price: 300 },
+    { slot: 'outfit', id: 'sailor', name: "Sailor's top", price: 450 },
+    { slot: 'outfit', id: 'vest', name: 'Leather vest', price: 750 },
+    { slot: 'outfit', id: 'coat', name: "Captain's coat", price: 1500 },
+    { slot: 'outfit', id: 'royal', name: "Admiral's jacket", price: 2500 },
+  ] },
+  { tab: 'faces', label: 'Beards & patches', items: [
+    { slot: 'beard', id: 'none', name: 'Clean shaven', price: 0 },
+    { slot: 'patch', id: 'none', name: 'Both eyes', price: 0 },
+    { slot: 'beard', id: 'stubble', name: 'Stubble', price: 100 },
+    { slot: 'beard', id: 'mustache', name: 'Curly moustache', price: 300 },
+    { slot: 'beard', id: 'goatee', name: 'Goatee', price: 300 },
+    { slot: 'patch', id: 'patch', name: 'Eyepatch', price: 300 },
+    { slot: 'beard', id: 'bushy', name: 'Bushy beard', price: 700 },
+    { slot: 'patch', id: 'monocle', name: 'Monocle', price: 800 },
+    { slot: 'beard', id: 'red', name: 'Braided red beard', price: 1200 },
+    { slot: 'beard', id: 'salt', name: "Old salt's beard", price: 1200 },
+    { slot: 'patch', id: 'gold', name: 'Gold-trim eyepatch', price: 1500 },
+  ] },
+  { tab: 'pets', label: 'Shoulder pets', items: [
+    { slot: 'pet', id: 'none', name: 'No pet', price: 0 },
+    { slot: 'pet', id: 'parrot', name: 'Green parrot', price: 900 },
+    { slot: 'pet', id: 'monkey', name: 'Monkey', price: 1200 },
+    { slot: 'pet', id: 'bluebird', name: 'Blue parrot', price: 1500 },
+    { slot: 'pet', id: 'macaw', name: 'Scarlet macaw', price: 2000 },
+    { slot: 'pet', id: 'goldmonkey', name: 'Golden monkey', price: 3000 },
+  ] },
+  { tab: 'skins', label: 'Gun skins', items: [
+    { slot: 'skin', id: 'classic', name: 'Classic', price: 0 },
+    { slot: 'skin', id: 'ebony', name: 'Ebony & silver', price: 500 },
+    { slot: 'skin', id: 'bone', name: 'Bone', price: 700 },
+    { slot: 'skin', id: 'seaglass', name: 'Sea glass', price: 900 },
+    { slot: 'skin', id: 'ruby', name: 'Ruby', price: 1200 },
+    { slot: 'skin', id: 'kraken', name: 'Kraken ink', price: 1600 },
+    { slot: 'skin', id: 'gold', name: 'Solid gold', price: 3000 },
+  ] },
 ];
-// Prices aren't final yet, so for now every hat is free to try.
-export const PRICES_FINAL = false;
+export const SLOTS = ['hat', 'outfit', 'beard', 'patch', 'pet', 'skin'];
+export const DEFAULTS = { hat: 'tricorn', outfit: 'stripes', beard: 'none', patch: 'none', pet: 'none', skin: 'classic' };
+// hats were saved by plain id before the other sections existed; everything else is "slot:id"
+export const itemKey = it => it.slot === 'hat' ? it.id : `${it.slot}:${it.id}`;
+export const PRICES_FINAL = true;
+export const owns = (a, it) => it.price === 0 || a.owned.includes(itemKey(it));
+export const wearing = (a, it) => (a[it.slot] || DEFAULTS[it.slot]) === it.id;
+export const cosmeticsOf = a => Object.fromEntries(SLOTS.map(k => [k, a[k] || DEFAULTS[k]]));
 
 function fresh() {
-  return { name: '', doubloons: 0, owned: ['tricorn', 'bandana'], hat: 'tricorn', stats: { matches: 0, wins: 0, knockouts: 0, planks: 0, kegs: 0 } };
+  return { name: '', doubloons: 0, owned: ['tricorn', 'bandana'], ...DEFAULTS, stats: { matches: 0, wins: 0, knockouts: 0, planks: 0, kegs: 0 } };
 }
 
 export function loadAccount() {

@@ -27,7 +27,7 @@
     <div class="board coins top1"><span class="coin"></span><span id="coinCount">0</span></div>
     <button class="board me-board top2" data-go="account" id="meName">Name your pirate</button>
     <div class="note-pin" id="recordNote"></div>
-    <div class="foot">v0.1 &middot; made-up names only, please</div>
+    <div class="foot">v0.2 &middot; made-up names only, please</div>
   </section>
 
   <!-- ===== make a game / practice ===== -->
@@ -49,12 +49,27 @@
     </div>
   </section>
 
-  <!-- ===== notice for things that are coming ===== -->
+  <!-- ===== notices: coming soon, finding a game, the host left ===== -->
   <section id="soon" class="screen panel hidden">
     <div class="card small">
-      <h2>Coming soon</h2>
-      <p id="soonText">Online games are the next thing being built. Until then, try a practice game against bots.</p>
-      <div class="row"><button class="b small" data-go="home">Back</button><button class="b big" data-go="practice">Practice</button></div>
+      <h2 id="soonTitle">Coming soon</h2>
+      <p id="soonText"></p>
+      <div class="row" id="soonRow"><button class="b small" data-go="home">Back</button></div>
+    </div>
+  </section>
+
+  <!-- ===== online lobby ===== -->
+  <section id="lobby" class="screen panel hidden">
+    <div class="card wide">
+      <h2>Crew up</h2>
+      <div class="codeline"><span>Game code</span><b id="lobbyCode">-----</b><button class="b small" id="copyCode">Copy</button></div>
+      <p class="hint center" id="lobbyHint"></p>
+      <div class="hostopts" id="hostOpts">
+        <div class="opt"><span>Ships</span><div class="seg" id="lobbyShips"><button data-v="2">2 ships</button><button data-v="4">4 ships</button><button data-v="6">6 ships</button></div></div>
+        <div class="opt"><span>Who can join</span><div class="seg" id="lobbyVis"><button data-v="private">Friends with the code</button><button data-v="public">Anyone</button></div></div>
+      </div>
+      <div class="lobbyships" id="lobbyShipsList"></div>
+      <div class="row"><button class="b small" id="lobbyLeave">Leave</button><button class="b big" id="lobbyStart">Set sail</button></div>
     </div>
   </section>
 
@@ -63,11 +78,11 @@
     <h1 class="logo small">The shop</h1>
     <div class="board coins top1"><span class="coin"></span><span class="coinCount2">0</span></div>
     <div class="tabs">
-      <button class="board nail tab on">Hats</button>
-      <button class="board nail tab soonTab">Outfits</button>
-      <button class="board nail tab soonTab">Beards &amp; patches</button>
-      <button class="board nail tab soonTab">Shoulder pets</button>
-      <button class="board nail tab soonTab">Gun skins</button>
+      <button class="board nail tab on" data-tab="hats">Hats</button>
+      <button class="board nail tab" data-tab="outfits">Outfits</button>
+      <button class="board nail tab" data-tab="faces">Beards &amp; patches</button>
+      <button class="board nail tab" data-tab="pets">Shoulder pets</button>
+      <button class="board nail tab" data-tab="skins">Gun skins</button>
     </div>
     <div class="shelf" id="shelf"></div>
     <div class="board prev" id="shopPrev">
@@ -77,6 +92,7 @@
     </div>
     <button class="board back" data-go="home">Back</button>
     <canvas id="shop3d"></canvas>
+    <canvas id="shop3dTop"></canvas>
   </section>
 
   <!-- ===== account ===== -->
@@ -128,10 +144,11 @@
             <li>The player cannon needs 20 seconds between launches. Anyone can use any ship's player cannon.</li>
             <li>Gear you smash stays smashed: cannons, barrels, the weapon rack, the crow's nest, platforms.</li>
             <li>Last ship standing wins. After 10 minutes, the healthiest ship wins.</li>
+            <li><b>Set sail</b> finds an online game (or starts one people can join). <b>Make a game</b> gives you a code for friends.</li>
           </ul>
         </div>
       </div>
-      <div class="row"><button class="b big" data-go="back">Back</button></div>
+      <div class="row"><button class="b small" data-go="back">Back</button><button class="b big" data-go="tutorial">Try the tutorial</button></div>
     </div>
   </section>
 
@@ -179,6 +196,7 @@
     <div id="scope" class="hidden"><i></i></div>
     <div id="cross"></div>
     <div id="cannonHit"></div>
+    <div id="tut" class="board hidden"></div>
     <div id="prompt"></div>
     <div id="toast"></div>
     <div id="holdBar"><i></i></div>

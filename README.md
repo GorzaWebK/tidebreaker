@@ -11,7 +11,8 @@ Part of Brain Break Lab. Computer only (keyboard and mouse).
 - **WASD** walk, **mouse** look, **left click** shoot / fire / launch, **Space** jump
 - **E** use things: cannons, plank barrels, weapon rack, crow's nest, pick up or drop the keg
 - **F** light the keg you're carrying, or hold next to a lit keg (standing still) to defuse it
-- **R** or right click: put down a plank where you're looking
+- **Right click** (hold): aim down the sights. The musket has a scope
+- **R**: put down a plank where you're looking, or fix a cracked block
 - **1 / 2** or mouse wheel: main gun / flintlock, **Tab** scores, **Esc** pause
 
 ## Rules
@@ -20,10 +21,32 @@ Part of Brain Break Lab. Computer only (keyboard and mouse).
 - A ship at 10% health is out. Knock out a whole crew and that ship is out too.
 - You come back on a respawn platform after 3 seconds. Each ship has four. Smash them all and that crew stays out.
 - Touching the water knocks you out.
-- One powder keg per ship for the whole game: 5 second fuse, defuse by holding F for 1 second.
+- One powder keg per ship for the whole game: 7 second fuse, defuse by holding F for 1 second.
 - The player cannon fires a pirate across, with a 20 second cooldown. Anyone can use any ship's one.
 - Smashed gear stays smashed. Last ship standing wins; after 10 minutes the healthiest ship wins.
-- Doubloons for playing, winning, knockouts, smashing blocks, planks and kegs. Hats in the shop.
+- Doubloons for playing, winning, knockouts, smashing blocks, planks and kegs (about 300 a match).
+  Spend them in the shop on hats, outfits, beards and eyepatches, shoulder pets and gun skins.
+- New players can try the tutorial (on the home screen, or in How to play).
+
+## Online
+
+- **Set sail** joins a public game with room, or starts one that anyone can drop into.
+- **Make a game** gives you a 5-letter code for friends. Pick public or friends-only, 2, 4 or 6 ships,
+  and who's on which crew. Up to 12 people; bots fill the rest.
+- People can join a game that's already going: they take over a bot. If someone leaves, a bot takes over again.
+
+How it works: like Redline and Foundry Arena, games are peer-to-peer. The host's browser runs the real
+match (with the bots) and everyone else connects straight to it with PeerJS (WebRTC), so there's no
+game server to pay for. If the host leaves, the game ends for everyone. Firebase only keeps the list of
+public games (`tidebreaker/rooms/<code>`) in the shared `foundry-arena` project.
+
+**Switching the public list on:** paste the whole of `firebase/database.rules.full.json` into the Firebase
+console (Realtime Database → Rules → Publish). It's Redline's complete rules file (Foundry Arena, Skyhook
+and Redline, unchanged) with a `tidebreaker` section added. Until then, codes still work; Set sail
+just starts a new game instead of finding one. `firebase/database.rules.json` has Tidebreaker's rules on their own.
+
+For testing on one computer, add `?net=local` to the address: tabs in the same browser connect to each
+other without the internet. `node tools/online-test.cjs` runs a host and two players in one headless browser.
 
 ## Develop
 
@@ -31,8 +54,8 @@ Part of Brain Break Lab. Computer only (keyboard and mouse).
 npm install
 npm run dev      # play locally
 npm test         # bot-only matches with no graphics
+node tools/payout-sim.mjs   # how many doubloons a match pays (used to set shop prices)
 npm run build    # builds to dist/ (deployed to GitHub Pages from main)
 ```
 
 `PLAN.md` has the full design. `drafts/` has the early mock-ups.
-Online play (codes and public games) is next.

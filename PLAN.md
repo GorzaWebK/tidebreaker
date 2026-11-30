@@ -70,13 +70,19 @@ The agreed design, from the brainstorm on 29 November 2026.
 - Home screen: the hand-made wooden board style (`home-signpost.html`). Wood-grain boards with nails and burnt-in pirate lettering, a red "Set sail" board, a chalkboard for join codes, and a pinned note for your record. No emoji icons
 - Loading screen: the draft in `loading.html`
 - Shop: the draft in `shop.html`, with real 3D cosmetics spinning on their cards, exactly as worn. Hats so far: tricorn, bandana, bicorne with plume, captain's hat, straw hat, fisherman's beanie, top hat, admiral's plume
-- **Prices are on hold** until test matches show how many doubloons a typical match pays out
+- **Prices** (set 30 November 2026): bot matches pay about 300 doubloons each (`tools/payout-sim.mjs`). Cheap items cost about one match, the middle ones a few, the best ones (gold gun, golden monkey, admiral's jacket) 7 to 10
 - In-game HUD: the draft in `hud.html`. In 4- and 6-ship games the top shows a small health board for every ship (your ship outlined in gold, ships that are out greyed). The timer is always in the middle, with the ships split evenly either side (1 | 1, 2 | 2, 3 | 3)
 
-## Still to build
-- Controls, menus and HUD
-- Bots that use guns, the player cannon, the keg and planks
-- Online lobby
+## Built since
+- Controls, menus, HUD, bots that use guns, the player cannon, the keg and planks
+- Block and gear health with cracks, scoped guns, kill cam, cannon hit marker, sniper bots
+- Online play: codes, a public list (Firebase), a lobby to pick crews, joining games already going (taking over a bot)
+- The whole shop: hats, outfits, beards and eyepatches, shoulder pets, gun skins, with prices
+- A tutorial with a checklist
+
+## Ideas for later
+- Host migration (another player takes over hosting if the host leaves)
+- Rebalancing once real players have played: crack repairs may be too strong
 
 ## Dropped
 - Capture the flag, sudden death, island defence, a separate raid mode, a cannonball limit, flooding and sinking
