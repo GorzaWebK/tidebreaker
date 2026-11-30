@@ -7,6 +7,9 @@ The agreed design, from the brainstorm on 29 November 2026.
 - A deep blue sea you can see into, which no longer fades into the sky
 - Block-built ships that break apart, bots, cannons, effects and sound
 
+## Devices
+- **Computer only** (keyboard and mouse). No phone or tablet support needed
+
 ## Matches
 - Every ship for itself
 - The host picks **2, 4 or 6 ships**:
