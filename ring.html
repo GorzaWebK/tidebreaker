@@ -1,0 +1,51 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tidebreaker ring</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#0c3550}canvas{display:block}
+.lab{position:fixed;left:24px;top:20px;font-family:'Pirata One',serif;font-size:44px;color:#f2bf45;text-shadow:0 3px 0 #7a4a12,0 6px 14px rgba(0,0,0,.5)}
+.lab small{display:block;font-family:'Barlow Condensed';font-size:20px;color:#fff7e6;text-shadow:0 2px 4px #000}</style></head><body>
+<div class="lab" id="lab"></div>
+<script type="module">
+import '/src/style.css';
+import * as THREE from 'three';
+import { Ship } from '/src/sim.js';
+import { createScene } from '/src/render/scene.js';
+import { ShipView } from '/src/render/shipview.js';
+import { waveHeight } from '/src/waves.js';
+const P = new URLSearchParams(location.search);
+const N = Number(P.get('n') || 6), view = P.get('view') || 'air';
+const R = { 2: 17, 4: 25, 6: 31 }[N];
+const cols = ['#2f6fe0', '#d8382f', '#2fae4e', '#e6b422', '#8f4fd8', '#ee7a1c'], names = ['Blue', 'Red', 'Green', 'Gold', 'Purple', 'Orange'];
+document.getElementById('lab').innerHTML = `${N} ships<small>every ship for itself &middot; ${({2:6,4:3,6:2})[N]} pirates and ${({2:4,4:2,6:1})[N]} cannon${N===6?'':'s'} each</small>`;
+const S = createScene('high');
+document.body.appendChild(S.renderer.domElement);
+S.scene.fog.near = 70; S.scene.fog.far = 200;
+const palette = {}; const ships = [];
+for (let i = 0; i < N; i++) {
+  const th = -Math.PI / 2 + i * Math.PI * 2 / N;
+  const team = 't' + i; palette[team] = new THREE.Color(cols[i]);
+  const s = new Ship(team, 0, 0);
+  s.cx = Math.cos(th) * R; s.cz = Math.sin(th) * R; s.yawR = Math.atan2(-Math.cos(th), -Math.sin(th));
+  ships.push(s);
+}
+const views = ships.map(s => new ShipView(S.scene, s, palette));
+// hide the cannons that wouldn't be there with fewer guns per ship
+const keep = { 2: [0, 1, 2, 3], 4: [1, 3], 6: [2] }[N];
+views.forEach(v => v.cannons.forEach((c, k) => { c.root.visible = keep.includes(k); }));
+// a faint ring on the water to show the layout
+const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.15, R + 0.15, 128), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25, depthWrite: false }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.6; S.scene.add(ring);
+let t = 0, f = 0;
+(function loop() {
+  t += 1 / 60;
+  for (const s of ships) {
+    const h = waveHeight(s.cx, s.cz, t);
+    s.pos.set(s.cx, -0.6 + h * 0.7, s.cz);
+    s.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.yawR);
+  }
+  views.forEach(v => { v.group.position.copy(v.ship.pos); v.group.quaternion.copy(v.ship.quat); v.sync(false); });
+  if (view === 'air') { S.camera.position.set(-R * 1.25, R * 1.05, R * 1.35); S.camera.lookAt(0, -2, 0); }
+  else { S.camera.position.set(0, R * 3.2, 0.01); S.camera.lookAt(0, 0, 0); }
+  S.camera.far = 1200; S.camera.updateProjectionMatrix();
+  S.update(t, new THREE.Vector3()); S.renderer.render(S.scene, S.camera);
+  window.__frames = ++f; requestAnimationFrame(loop);
+})();
+</script></body></html>

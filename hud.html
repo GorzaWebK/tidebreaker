@@ -71,7 +71,20 @@ kbd{display:inline-block;min-width:24px;padding:0 7px;background:#fff7e6;color:#
 .mini.out{opacity:.55;filter:grayscale(.8)}
 .mini.out .row span:last-child{color:#8a2b12}
 body.six .top{display:none}body.six .mini-top{display:flex}body.six .alert{top:96px}body.six .feed{top:170px}
-</style></head><body>
+body.four .mini{width:190px}
+</style></head><script>
+(function(){
+  const n=Number(new URLSearchParams(location.search).get('ships')||2);
+  if(n<4) return;
+  const all=[['Blue',72,'#2f6fe0',3,1,0],['Red',41,'#d8382f',1,0,0],['Green',88,'#2fae4e',4,0,0],['Gold',9,'#e6b422',0,0,1],['Purple',55,'#8f4fd8',2,0,0],['Orange',63,'#ee7a1c',4,0,0]];
+  const ships=n===4?[all[0],all[1],all[2],all[3]]:all;
+  let h='';
+  ships.forEach((x,i)=>{const [nm,hp,c,p,me,out]=x;let pl='';for(let k=0;k<4;k++)pl+='<span class="plat'+(k<p?'':' gone')+'"></span>';
+    h+='<div class="board nail mini'+(me?' mine':'')+(out?' out':'')+'"><div class="row"><span>'+nm+'</span><span>'+(out?'OUT':hp+'%')+'</span></div><div class="hb"><i style="width:'+hp+'%;background:'+c+'"></i><span class="mark"></span></div><div class="plats">'+pl+'</div></div>';
+    if(i===ships.length/2-1) h+='<div class="board tclock"><div class="t">6:42</div><small>left</small></div>';});
+  document.addEventListener('DOMContentLoaded',()=>{document.getElementById('mini').innerHTML=h;document.body.classList.add('six');if(n===4)document.body.classList.add('four');});
+})();
+</script><body>
 <div id="bg"></div>
 <div class="hud">
   <div class="flash"></div>
@@ -88,7 +101,7 @@ body.six .top{display:none}body.six .mini-top{display:flex}body.six .alert{top:9
       <div class="plats"><span class="plat"></span><span class="plat gone"></span><span class="plat gone"></span><span class="plat gone"></span><span style="margin-left:6px">1 respawn left</span></div>
     </div>
   </div>
-<div class="mini-top"><div class="board nail mini mine"><div class="row"><span>Blue</span><span>72%</span></div><div class="hb"><i style="width:72%;background:#2f6fe0"></i><span class="mark"></span></div><div class="plats"><span class="plat"></span><span class="plat"></span><span class="plat"></span><span class="plat gone"></span></div></div><div class="board nail mini"><div class="row"><span>Red</span><span>41%</span></div><div class="hb"><i style="width:41%;background:#d8382f"></i><span class="mark"></span></div><div class="plats"><span class="plat"></span><span class="plat gone"></span><span class="plat gone"></span><span class="plat gone"></span></div></div><div class="board nail mini"><div class="row"><span>Green</span><span>88%</span></div><div class="hb"><i style="width:88%;background:#2fae4e"></i><span class="mark"></span></div><div class="plats"><span class="plat"></span><span class="plat"></span><span class="plat"></span><span class="plat"></span></div></div><div class="board tclock"><div class="t">6:42</div><small>left</small></div><div class="board nail mini out"><div class="row"><span>Gold</span><span>OUT</span></div><div class="hb"><i style="width:9%;background:#e6b422"></i><span class="mark"></span></div><div class="plats"><span class="plat gone"></span><span class="plat gone"></span><span class="plat gone"></span><span class="plat gone"></span></div></div><div class="board nail mini"><div class="row"><span>Purple</span><span>55%</span></div><div class="hb"><i style="width:55%;background:#8f4fd8"></i><span class="mark"></span></div><div class="plats"><span class="plat"></span><span class="plat"></span><span class="plat gone"></span><span class="plat gone"></span></div></div><div class="board nail mini"><div class="row"><span>Orange</span><span>63%</span></div><div class="hb"><i style="width:63%;background:#ee7a1c"></i><span class="mark"></span></div><div class="plats"><span class="plat"></span><span class="plat"></span><span class="plat"></span><span class="plat"></span></div></div></div>
+<div class="mini-top" id="mini"></div>
   <div class="alert">Keg lit on your ship! <small>Find it and hold <kbd>F</kbd> next to it &middot; 3s</small></div>
   <div class="feed">
     <div><span class="r">Hook-Eye Hal</span> knocked <span class="b">Finn</span> overboard</div>
@@ -112,7 +125,6 @@ body.six .top{display:none}body.six .mini-top{display:flex}body.six .alert{top:9
   </div>
 </div>
 <script>
-if(new URLSearchParams(location.search).get('ships')==='6')document.addEventListener('DOMContentLoaded',()=>document.body.classList.add('six'));
 function wood(base, dark, seed){const c=document.createElement('canvas');c.width=440;c.height=124;const x=c.getContext('2d');let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;
 x.fillStyle=base;x.fillRect(0,0,440,124);for(let i=0;i<70;i++){x.strokeStyle=`rgba(${dark},${0.05+r()*0.16})`;x.lineWidth=0.6+r()*1.8;x.beginPath();let y=r()*124;x.moveTo(0,y);for(let px=0;px<=440;px+=20){y+=(r()-.5)*2.2;x.lineTo(px,y);}x.stroke();}
 for(let k=0;k<2;k++){const kx=60+r()*320,ky=20+r()*84;for(let ring=9;ring>1;ring-=2){x.strokeStyle=`rgba(${dark},.25)`;x.lineWidth=1.2;x.beginPath();x.ellipse(kx,ky,ring*2.2,ring*.9,0,0,7);x.stroke();}}return `url(${c.toDataURL()})`;}
