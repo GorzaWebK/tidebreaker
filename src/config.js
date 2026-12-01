@@ -79,6 +79,8 @@ export const GUNS = {
 // keys 1-4 pick these
 export const SLOTS = ['primary', 'secondary', 'cutlass', 'hook'];
 export const HOOKS_PER_GAME = 2, ZIP_SPEED = 11, ROPE_CUT_RANGE = 2.4;
+// throwable bomb: one per life, G to throw. It sticks where it lands and goes off after its fuse
+export const BOMB = { perLife: 1, speed: 13, lift: 3, fuse: 2.2, koRadius: 1.8, pushRadius: 4, blockRadius: 1.7, blockDmg: 6, gearDmg: 5 };
 
 // ---- planks ----
 export const PLANK = { len: 1.6, thick: 0.12, wide: 0.5 };

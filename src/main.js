@@ -653,6 +653,7 @@ class Game {
     inp.use = keys.has('KeyE');
     inp.alt = keys.has('KeyF');
     inp.place = keys.has('KeyR');
+    inp.bomb = keys.has('KeyG');
     inp.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     inp.crouch = keys.has('KeyC');
     // aiming down the sights: guns only (not the cutlass or the hook)
@@ -880,7 +881,7 @@ class Game {
         case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
         case 'repair': audio.knock(e.pos); fx.dust(e.pos); if (p && e.id === p.id) this.toast('Patched up!'); break;
         case 'rack': if (p && e.id === p.id) this.toast(`Picked up the ${C.GUNS[e.gun].name}`); break;
-        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : e.why === 'hooks' ? "You've used both grappling hooks this game" : e.why === 'empty' ? 'That barrel is empty. It refills slowly' : 'The player cannon is still cooling down'); break;
+        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : e.why === 'hooks' ? "You've used both grappling hooks this game" : e.why === 'empty' ? 'That barrel is empty. It refills slowly' : e.why === 'bomb' ? 'No bomb left. You get a new one each life' : 'The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
         case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
         case 'lastPirate': {
@@ -901,6 +902,12 @@ class Game {
           q.saidLine = C.CHAT[e.n]; q.saidUntil = m.t + 3;
           break;
         }
+        case 'bombThrow': audio.whoosh(e.pos); break;
+        case 'bombLand': audio.thud(e.pos); break;
+        case 'bombBoom':
+          fx.impact(e.pos); audio.boom(e.pos);
+          if (p && e.by === p.id && e.ship >= 0 && e.ship !== p.home.id && e.broken.length) this.cannonHit(m.ships[e.ship], e.broken.length);
+          break;
         case 'ammo': if (p && e.id === p.id) audio.click(); break;
         case 'nightfall': this.addFeed('<b>Night falls: cannons reload twice as fast, and battered ships start to sink!</b>'); this.toast('Night falls! Cannons reload twice as fast, and battered ships start to sink'); audio.bell(1); break;
         case 'weather':
@@ -1027,6 +1034,8 @@ class Game {
     $('gun3').innerHTML = `<div class="k">3</div><div class="nm">Cutlass</div>`;
     $('gun4').className = 'board gun small' + (p.slot === 'hook' ? ' on' : '') + (p.hooks > 0 ? '' : ' spent');
     $('gun4').innerHTML = `<div class="k">4 &middot; ${p.hooks} left</div><div class="nm">Hook</div>`;
+    $('gun5').className = 'board gun small' + (p.bombs > 0 ? '' : ' spent');
+    $('gun5').innerHTML = `<div class="k">G &middot; ${p.bombs} left</div><div class="nm">Bomb</div>`;
     // knocked out: hide the kit boards so the panel isn't sitting on top of them
     for (const el of [$('pcBoard'), $('plankBoard'), document.querySelector('#hud .guns')]) if (el) el.style.visibility = p.alive ? '' : 'hidden';
     const dead = $('dead');

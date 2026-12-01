@@ -116,7 +116,7 @@ export class BotDirector {
     for (const p of m.pirates) {
       if (!p.isBot || p.absent) continue;
       const inp = p.input;
-      inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.use = inp.alt = inp.place = inp.aim = false;
+      inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.use = inp.alt = inp.place = inp.aim = inp.bomb = false;
       if (!p.alive || (m.state !== 'play' && m.state !== 'warmup') || p.flying) { if (p.brain) p.brain.path = null; continue; }
       const br = p.brain || (p.brain = new Brain());
       br.useCool -= dt;
@@ -613,6 +613,8 @@ export class BotDirector {
         if (hit.pirate === q) { bd = d; best = q; }
       }
       br.target = best;
+      // now and then lob the bomb at someone a little way off, if they're on a ship (not mid-air)
+      br.lob = !!best && p.bombs > 0 && !p.keg && Math.random() < 0.35;
     }
     const q = br.target;
     if (!q || !q.alive) return false;
@@ -624,8 +626,11 @@ export class BotDirector {
     const want = dist < 2.1 ? 3 : dist < 12 && p.primary === 'blunderbuss' ? 1 : dist > 16 && p.primary === 'musket' ? 1 : p.primary === 'blunderbuss' && dist >= 12 ? 2 : 1;
     if (C.SLOTS.indexOf(p.slot) + 1 !== want) p.input.slot = want;
     p.input.aim = dist > 10;
-    const dl = p.ship.dirToLocal(V().subVectors(qw, eye).normalize());
-    const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1));
+    const lob = br.lob && dist > 4 && dist < 14 && p.bombs > 0;
+    let dirW = V().subVectors(qw, eye).normalize();
+    if (lob) { const arc = solveArc(eye, qw.clone().setY(qw.y - 1), C.BOMB.speed + 1, C.GRAVITY); if (arc) dirW = arc; }
+    const dl = p.ship.dirToLocal(dirW);
+    const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1)) - (lob ? 0.12 : 0);
     this.face(p, yaw, dt, 7);
     p.input.dpitch = THREE.MathUtils.clamp(pitch - p.pitch, -dt * 5, dt * 5);
     let dy = yaw - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -633,7 +638,7 @@ export class BotDirector {
       // wobble the aim a little so bots miss sometimes
       p.yaw += (Math.random() - 0.5) * diff.gunErr * 2;
       p.pitch += (Math.random() - 0.5) * diff.gunErr * 2;
-      p.input.fire = true;
+      if (lob) { p.input.bomb = true; br.lob = false; } else p.input.fire = true;
     }
     return true;
   }

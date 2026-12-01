@@ -179,6 +179,7 @@ export class HostSession {
     pl.last = i;
     if (num(i.u) !== pl.lastU) { if (pl.lastU !== undefined) pl.pend.u++; pl.lastU = num(i.u); }
     if (num(i.pl) !== pl.lastPl) { if (pl.lastPl !== undefined) pl.pend.pl++; pl.lastPl = num(i.pl); }
+    if (num(i.bo) !== pl.lastBo) { if (pl.lastBo !== undefined) pl.pend.bo = (pl.pend.bo || 0) + 1; pl.lastBo = num(i.bo); }
     // where they've walked to (trusted: friends' games, no server to check it)
     if (!p.netPos) p.netPos = new THREE.Vector3();
     p.netPos.set(num(i.x, p.pos.x), num(i.yy, p.pos.y), num(i.z, p.pos.z));
@@ -199,6 +200,7 @@ export class HostSession {
       p.crouch = !!(f & 32) && !p.manning && !p.inPC && !p.inNest;
       inp.use = pl.pend.u > 0; if (inp.use) pl.pend.u--;
       inp.place = pl.pend.pl > 0; if (inp.place) pl.pend.pl--;
+      inp.bomb = (pl.pend.bo || 0) > 0; if (inp.bomb) pl.pend.bo--;
       if (p.manning) { if ((i.aq | 0) !== (pl.aq | 0) && i.am >= 1 && i.am <= C.AMMO.length) { pl.aq = i.aq | 0; inp.slot = i.am; } }
       else if (i.sl >= 1 && i.sl <= C.SLOTS.length && p.slot !== C.SLOTS[i.sl - 1]) inp.slot = i.sl;
       if (typeof i.y === 'number') inp.dyaw = wrapAngle(i.y - p.yaw);
@@ -321,6 +323,8 @@ export class ClientSession {
     inp.dyaw = 0; inp.dpitch = 0;
     if (inp.use && !this.wasUse) this.inSeq.u++;
     if (inp.place && !this.wasPlace) this.inSeq.pl++;
+    if (inp.bomb && !this.wasBomb) this.inSeq.bo = (this.inSeq.bo || 0) + 1;
+    this.wasBomb = inp.bomb;
     this.wasUse = inp.use; this.wasPlace = inp.place;
     // everyone else: glide to where the host last saw them
     const k = 1 - Math.exp(-dt * 14);
@@ -343,7 +347,7 @@ export class ClientSession {
       const r = v => Math.round(v * 1000) / 1000;
       this.conn.send({ t: 'in', mx: inp.mx, mz: inp.mz, f: (inp.fire ? 1 : 0) | (inp.jump ? 2 : 0) | (inp.aim ? 4 : 0) | (inp.alt ? 8 : 0) | (inp.sprint ? 16 : 0) | (p.crouch ? 32 : 0),
         y: r(p.yaw), pt: r(p.pitch), x: r(p.pos.x), yy: r(p.pos.y), z: r(p.pos.z), vx: r(p.vel.x), vy: r(p.vel.y), vz: r(p.vel.z), g: p.onGround ? 1 : 0,
-        s: p.ship.id, tp: p.tp, u: this.inSeq.u, pl: this.inSeq.pl, sl: this.wantSlot || 0, am: this.wantAmmo || 0, aq: this.ammoSeq || 0 });
+        s: p.ship.id, tp: p.tp, u: this.inSeq.u, pl: this.inSeq.pl, bo: this.inSeq.bo || 0, sl: this.wantSlot || 0, am: this.wantAmmo || 0, aq: this.ammoSeq || 0 });
     }
   }
 

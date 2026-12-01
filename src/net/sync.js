@@ -52,8 +52,9 @@ export function encodeSnap(m, cache, full = false) {
       r2(p.flyPos.x), r2(p.flyPos.y), r2(p.flyPos.z), r2(p.flyVel.x), r2(p.flyVel.y), r2(p.flyVel.z),
       p.keg ? p.keg.home.id : -1, r2(p.vel.x), r2(p.vel.z),
       st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs, p.downBy ? p.downBy.id : -1,
-      Math.max(0, C.SLOTS.indexOf(p.slot)), p.hooks, p.zip ? 1 : 0, st.nestKOs, st.slashKOs, st.zips]);
+      Math.max(0, C.SLOTS.indexOf(p.slot)), p.hooks, p.zip ? 1 : 0, st.nestKOs, st.slashKOs, st.zips, p.bombs]);
   }
+  out.bm = []; for (const b of m.bombs) out.bm.push(b.id, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.fuse), b.ship ? 1 : 0);
   for (const b of m.balls) out.b.push(r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.vel.x), r2(b.vel.y), r2(b.vel.z), b.under >= 0 ? r2(b.under) : -1, C.AMMO.indexOf(b.kind || 'round'));
   // ziplines: id, then each end as ship, local x/y/z, the spot you step off at
   for (const r of m.ropes || []) {
@@ -145,6 +146,7 @@ export function applySnap(m, snap, localId) {
     p.keg = a[21] >= 0 ? m.ships[a[21]].keg : null;
     const st = p.stats; [st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs] = a.slice(24, 31);
     if (a.length > 35) [st.nestKOs, st.slashKOs, st.zips] = a.slice(35, 38);
+    if (a.length > 38) p.bombs = a[38];
     p.downBy = a[31] >= 0 ? m.pirates[a[31]] : null;
     const hostPos = new THREE.Vector3(a[2], a[3], a[4]);
     if (id === localId) {
@@ -171,6 +173,8 @@ export function applySnap(m, snap, localId) {
     });
   }
   m.balls = [];
+  m.bombs = [];
+  if (snap.bm) for (let n = 0; n < snap.bm.length; n += 6) m.bombs.push({ id: snap.bm[n], pos: new THREE.Vector3(snap.bm[n + 1], snap.bm[n + 2], snap.bm[n + 3]), fuse: snap.bm[n + 4], landed: !!snap.bm[n + 5] });
   for (let n = 0; n < snap.b.length; n += 8) {
     const b = snap.b;
     m.balls.push({ pos: new THREE.Vector3(b[n], b[n + 1], b[n + 2]), vel: new THREE.Vector3(b[n + 3], b[n + 4], b[n + 5]), under: b[n + 6], kind: C.AMMO[b[n + 7]] || 'round' });

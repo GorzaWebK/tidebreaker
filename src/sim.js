@@ -127,7 +127,7 @@ export class Pirate {
   constructor(id, home, name, isBot) {
     this.id = id; this.home = home; this.ship = home; this.name = name; this.isBot = isBot;
     this.pos = V(); this.vel = V(); this.yaw = 0; this.pitch = 0;
-    this.input = { mx: 0, mz: 0, jump: false, fire: false, aim: false, use: false, alt: false, place: false, sprint: false, crouch: false, slot: 0, dyaw: 0, dpitch: 0 };
+    this.input = { mx: 0, mz: 0, jump: false, fire: false, aim: false, use: false, alt: false, place: false, sprint: false, crouch: false, slot: 0, dyaw: 0, dpitch: 0, bomb: false };
     this.crouch = false;
     this.latch = {};
     // nestKOs: musket knockouts from the crow's nest; slashKOs: cutlass knockouts; zips: ropes ridden (for challenges)
@@ -138,7 +138,7 @@ export class Pirate {
     this.onGround = false; this.health = 100; this.lastHitBy = null; this.lastHitT = -99;
     this.primary = 'musket'; this.slot = 'primary';
     this.reload = { musket: 0, blunderbuss: 0, flintlock: 0, cutlass: 0, hook: 0 };
-    this.hooks = C.HOOKS_PER_GAME; this.zip = null; this.swingT = 0;
+    this.hooks = C.HOOKS_PER_GAME; this.zip = null; this.swingT = 0; this.bombs = C.BOMB.perLife;
     this.planks = 0; this.keg = null; this.defuseT = 0; this.walkPhase = 0;
     this.cosmetics = { hat: id % 3 === 0 ? 'tricorn' : 'bandana' };
     // online: a pirate steered from another computer. Its player moves it there and sends where it
@@ -166,7 +166,7 @@ export class Match {
     this.ships = [];
     for (let s = 0; s < this.n; s++) this.ships.push(new Ship(this, s, this.n, this.layout));
     this.pirates = [];
-    this.balls = []; this.debris = []; this.events = [];
+    this.balls = []; this.bombs = []; this.debris = []; this.events = [];
     this.t = 0; this.time = 0;
     // optional warm-up first: everyone runs about with instant reloads, then the ships are put back as new
     this.warmup = opts.warmup || 0;
@@ -236,6 +236,7 @@ export class Match {
     for (const p of this.pirates) this.updatePirate(p, dt);
     for (const s of this.ships) this.updateShip(s, dt);
     this.updateBalls(dt);
+    this.updateBombs(dt);
     this.updateDebris(dt);
     this.updateRopes();
     if (this.state === 'play' && !this.endless) this.checkWin();
@@ -297,7 +298,7 @@ export class Match {
       k.pos.set(g.colX(ks.i), C.CELL, g.colZ(ks.k)); k.vel.set(0, 0, 0);
       s.health = 1; s.out = false; s.sink = 0; s.list = 0; s.lastCalled = false;
     }
-    this.balls.length = 0; this.ropes.length = 0;
+    this.balls.length = 0; this.ropes.length = 0; this.bombs.length = 0;
     for (const p of this.pirates) {
       p.hooks = C.HOOKS_PER_GAME; p.zip = null;
       p.manning = p.inPC = p.inNest = null; p.keg = null; p.flying = false; p.planks = 0;
@@ -415,7 +416,7 @@ export class Match {
     }
     p.vel.set(0, 0, 0); p.yaw = 0; p.pitch = 0; p.tp++;
     p.alive = true; p.health = 100; p.flying = false; p.manning = p.inPC = p.inNest = null; p.crouch = false;
-    p.planks = 0; p.keg = null; p.lastHitBy = null;
+    p.planks = 0; p.keg = null; p.lastHitBy = null; p.bombs = C.BOMB.perLife;
     for (const k in p.reload) p.reload[k] = 0;
     this.emit({ type: 'spawn', id: p.id });
     return true;
@@ -466,6 +467,7 @@ export class Match {
     else if (inp.alt && !p.keg) this.tryDefuse(p, dt);
     else p.defuseT = 0;
     if (p.edge('place') && !frozen) this.placePlank(p);
+    if (p.edge('bomb') && !frozen && !p.manning && !p.inPC && !p.keg) this.throwBomb(p);
     if (inp.fire && !frozen) {
       if (p.manning) this.fireCannon(p, p.manning);
       else if (p.inPC) { if (p.edge('fire')) this.launch(p, p.inPC); }
@@ -1216,6 +1218,84 @@ export class Match {
       }
       if (dead) this.balls.splice(b, 1);
     }
+  }
+
+  // ======================= bombs =======================
+  throwBomb(p) {
+    if (p.bombs <= 0) { this.emit({ type: 'denied', id: p.id, why: 'bomb' }); return; }
+    p.bombs--;
+    const eye = this.eyeWorld(p), dir = p.ship.dirToWorld(this.look(p));
+    const pos = eye.clone().addScaledVector(dir, 0.5);
+    const vel = dir.clone().multiplyScalar(C.BOMB.speed); vel.y += C.BOMB.lift;
+    this.bombs.push({ id: (this.bombN = (this.bombN || 0) + 1), pos, vel, owner: p, fuse: C.BOMB.fuse, ship: null, local: null, sunk: false });
+    this.emit({ type: 'bombThrow', id: p.id, pos: pos.clone() });
+  }
+
+  updateBombs(dt) {
+    for (let n = this.bombs.length - 1; n >= 0; n--) {
+      const b = this.bombs[n];
+      b.fuse -= dt;
+      if (b.ship) b.pos.copy(b.ship.toWorld(b.local));
+      else if (!b.sunk) {
+        const steps = 3, sdt = dt / steps;
+        for (let st = 0; st < steps && !b.ship; st++) {
+          const from = b.pos.clone();
+          b.vel.y -= C.GRAVITY * sdt; b.pos.addScaledVector(b.vel, sdt);
+          for (const s of this.ships) {
+            const l = s.toLocal(b.pos, V());
+            if (!s.near(l, 0.3)) continue;
+            if (s.grid.solidAt(l.x, l.y, l.z) || (s.planks.length && this.plankAt(s, l, 0.15))) {
+              // stick just short of what it hit
+              const lf = s.toLocal(from, V());
+              b.ship = s; b.local = lf; b.pos.copy(s.toWorld(lf)); b.vel.set(0, 0, 0);
+              this.emit({ type: 'bombLand', pos: b.pos.clone() });
+              break;
+            }
+          }
+          const sea = waveHeight(b.pos.x, b.pos.z, this.t);
+          if (!b.ship && b.pos.y < sea) { b.sunk = true; this.emit({ type: 'splash', pos: b.pos.clone().setY(sea), big: false }); break; }
+        }
+      }
+      if (b.sunk) { this.bombs.splice(n, 1); continue; }
+      if (b.fuse <= 0) { this.explodeBomb(b); this.bombs.splice(n, 1); }
+    }
+  }
+
+  // smaller than a keg: knocks out anyone right next to it, shoves people further out, and knocks a small
+  // hole. Like guns and cannonballs, it never hurts your own side
+  explodeBomb(b) {
+    const B = C.BOMB, by = b.owner;
+    const s = b.ship || this.ships.find(x => x.near(x.toLocal(b.pos, V()), 1));
+    let broken = [];
+    if (s) {
+      const lp = s.toLocal(b.pos, V());
+      if (!this.friends(s, by)) {
+        broken = this.blast(s, lp, B.blockRadius, by, B.blockDmg);
+        this.removePlanks(s, lp, B.blockRadius * 0.8);
+        for (const g of s.gear) {
+          if (g.broken || g.kind === 'mast') continue;
+          if (g.pos.distanceTo(lp) < B.blockRadius + g.r * 0.5) { g.hp -= B.gearDmg; if (g.hp <= 0) this.breakGear(g, by); }
+        }
+        const k = s.keg;
+        if (k.ship === s && (k.state === 'stored' || k.state === 'placed' || k.state === 'lit') && k.pos.distanceTo(lp) < 1.2) this.explodeKeg(k, by);
+      }
+      for (const p of this.pirates) {
+        if (!p.alive || p.ship !== s || p.flying || this.friends(p, by)) continue;
+        const centre = tA.set(p.pos.x, p.pos.y + 0.9, p.pos.z), d = centre.distanceTo(lp);
+        if (d < B.koRadius) { p.health = 0; p.lastHitBy = by; p.lastHitT = this.t; continue; }
+        if (d < B.pushRadius) {
+          const f = 1 - d / B.pushRadius;
+          const dir = tB.copy(centre).sub(lp); dir.y = Math.max(dir.y, 0.25); dir.normalize();
+          if (p.manning || p.inPC) this.leave(p);
+          if (p.inNest) p.inNest = null;
+          p.vel.addScaledVector(dir, 9 * f); p.vel.y += 3 * f; p.onGround = false;
+          p.health -= 45 * f; p.lastHitBy = by; p.lastHitT = this.t;
+          if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(9 * f).add(tC.set(0, 3 * f, 0)) });
+        }
+      }
+      this.spawnDebris(s, broken, b.pos, 0.8);
+    }
+    this.emit({ type: 'bombBoom', pos: b.pos.clone(), ship: s ? s.id : -1, broken, by: by ? by.id : null });
   }
 
   traceShip(s, from, to, ball) {

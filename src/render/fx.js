@@ -31,6 +31,18 @@ export class Fx {
     this.balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }), 80);
     this.balls.frustumCulled = false;
     this.chainScale = new THREE.Vector3(2.2, 0.75, 0.75);
+    // thrown bombs: a black ball with a fizzing fuse
+    this.bombs = [];
+    const bombGeo = new THREE.SphereGeometry(0.17, 12, 10), bombMat = new THREE.MeshLambertMaterial({ color: 0x18181c });
+    const capGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), capMat = new THREE.MeshLambertMaterial({ color: 0x6b5a3a });
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffc24a });
+    for (let i = 0; i < 24; i++) {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(bombGeo, bombMat));
+      const cap = new THREE.Mesh(capGeo, capMat); cap.position.y = 0.18; g.add(cap);
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), sparkMat); spark.position.y = 0.25; g.add(spark);
+      g.userData.spark = spark; g.visible = false; scene.add(g); this.bombs.push(g);
+    }
     scene.add(this.balls);
     // flying planks
     this.debris = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshLambertMaterial({ color: 0xffffff }), 400);
@@ -222,6 +234,15 @@ export class Fx {
     if (this.glitter.instanceColor) this.glitter.instanceColor.needsUpdate = true;
 
     // cannonballs with a little smoke trail
+    this.bombs.forEach((g, i) => {
+      const b = match.bombs[i];
+      g.visible = !!b;
+      if (!b) return;
+      g.position.copy(b.pos);
+      const flick = 0.7 + Math.random() * 0.6 + (b.fuse < 0.8 ? 0.6 : 0);
+      g.userData.spark.scale.setScalar(flick);
+      if (Math.random() < dt * 20) this.puff(g.userData.spark.getWorldPosition(new THREE.Vector3()), { size: 0.05, grow: 2, life: 0.4, color: 0xcfcfcf, opacity: 0.6, vel: new THREE.Vector3(0, 0.6, 0), grav: 0 });
+    });
     // chain shot is two balls on a chain, drawn as a spinning stretched ball; shock shot glows blue
     const now = performance.now() / 1000;
     match.balls.forEach((b, i) => {
