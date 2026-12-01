@@ -46,7 +46,11 @@ export const KEG_PUSH_RADIUS = 7;
 // ---- pirates ----
 export const PIRATE_R = 0.3, PIRATE_H = 1.7, EYE = 1.55;
 export const WALK = 4.4, JUMP = 5.6, GRAVITY = 18;
-export const WARMUP = 20;                                 // seconds of free-for-all fun before a match (nothing counts)
+export const WARMUP = 20;
+// weather: mostly sunny; now and then fog or rain rolls in for a spell, then clears.
+// Night falls if a match goes past NIGHT_AT seconds.
+export const WEATHER_FIRST = 70, WEATHER_GAP = [80, 150], WEATHER_LAST = [30, 50], WEATHER_FADE = 7;
+export const NIGHT_AT = 480, NIGHT_FADE = 30;                                 // seconds of free-for-all fun before a match (nothing counts)
 export const SPRINT = 1.5, CROUCH_SPEED = 0.5;          // hold Shift to run, C to crouch
 export const CROUCH_H = 1.15, CROUCH_EYE = 1.0;          // a crouching pirate's height and eye level
 export const RESPAWN = 3;

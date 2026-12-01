@@ -172,6 +172,9 @@ export class Match {
     // bots off: the bot seats stay empty (nobody spawns there) until a real player takes one
     this.noBots = !!opts.noBots;
     this.ropes = []; this.ropeId = 0;   // ziplines between ships
+    // weather: kind is 'clear', 'fog' or 'rain'; amount fades 0..1; night fades in late in a match
+    this.weather = { kind: 'clear', amount: 0, t: 0, next: opts.endless ? Infinity : C.WEATHER_FIRST, until: 0 };
+    this.night = 0;
     this.state = this.warmup > 0 ? 'warmup' : 'countdown'; this.countdown = opts.countdown ?? 3.5; this.overT = 0; this.winner = null;
     // the tutorial never ends on its own: no clock, nobody wins
     this.endless = !!opts.endless;
@@ -220,6 +223,7 @@ export class Match {
       if (this.countdown <= 0) { this.state = 'play'; this.emit({ type: 'start' }); }
     } else if (this.state === 'play') {
       this.time += dt;
+      this.updateWeather(dt);
       if (!this.endless && this.time >= C.MATCH_TIME) {
         const left = this.aliveShips().sort((a, b) => b.health - a.health);
         this.finish(left[0] || null, 'time');
@@ -240,6 +244,26 @@ export class Match {
     if (p.keg) this.dropKeg(p);
   }
   fillSeat(p) { p.absent = false; p.out = false; p.respawnT = 0; this.spawn(p); }
+
+  updateWeather(dt) {
+    const w = this.weather, rnd = (a, b) => a + Math.random() * (b - a);
+    if (w.kind === 'clear' && this.time >= w.next) {
+      w.kind = Math.random() < 0.5 ? 'fog' : 'rain'; w.until = this.time + rnd(...C.WEATHER_LAST);
+      this.emit({ type: 'weather', kind: w.kind });
+    }
+    if (w.kind !== 'clear') {
+      const fadingOut = this.time > w.until;
+      w.amount = Math.max(0, Math.min(1, w.amount + (fadingOut ? -dt : dt) / C.WEATHER_FADE));
+      if (fadingOut && w.amount <= 0) { this.emit({ type: 'weather', kind: 'clear', was: w.kind }); w.kind = 'clear'; w.next = this.time + rnd(...C.WEATHER_GAP); }
+    }
+    this.night = Math.max(0, Math.min(1, (this.time - C.NIGHT_AT) / C.NIGHT_FADE));
+  }
+  // how far you can see, 1 on a clear day: bots use it so fog and night hide you from them too
+  visibility() {
+    const w = this.weather, a = w.amount;
+    const v = w.kind === 'fog' ? 1 - 0.65 * a : w.kind === 'rain' ? 1 - 0.35 * a : 1;
+    return v * (1 - 0.4 * this.night);
+  }
 
   // the warm-up is over: put every ship, keg and pirate back to how a match starts, and clear the scores
   endWarmup() {

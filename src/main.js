@@ -10,6 +10,7 @@ import { PiratesView, KegsView, buildPirate } from './render/piratesview.js';
 import { makePet, applyGunSkin } from './render/cosmetics.js';
 import { Fx } from './render/fx.js';
 import { RopesView } from './render/ropes.js';
+import { Lanterns, Sharks, Kraken, ShipAnimals } from './render/sealife.js';
 import * as I from './render/items.js';
 import { makeHat } from './render/hats.js';
 import { Audio } from './audio.js';
@@ -540,6 +541,11 @@ class Game {
     this.match = match; this.opts = opts; Object.assign(this, v);
     this.bots = new BotDirector(match);
     this.ropes = new RopesView(match, this.root);
+    // just for looks: lanterns for the night, sharks, the kraken, and an animal on every deck
+    this.lanterns = new Lanterns(match, this.root, settings.quality);
+    this.sharks = new Sharks(match, this.root);
+    this.kraken = new Kraken(match, this.root);
+    this.animals = new ShipAnimals(match, this.root);
     this.local = match.pirates.find(p => p.isLocal) || null;
     this.paused = false; this.acc = 0; this.shake = 0; this.feed = []; this.hudT = 0; this.resultsShown = false;
     this.noLock = !this.local;
@@ -608,6 +614,12 @@ class Game {
     this.updateGuide(t);
     this.fx.update(dt, m);
     this.updateViewModel(dt);
+    W.setAtmosphere(m.weather, m.night, t, W.camera.position, dt);
+    audio.setRain(W.atmos.rain || 0);
+    this.lanterns.update(t, m.night);
+    this.sharks.update(t, dt, at => { audio.chomp(at); this.fx.splash(at, true); });
+    this.kraken.update(t, dt);
+    this.animals.update(t, dt);
     W.update(t, W.camera.position);
     audio.setListener(W.camera.position.x, W.camera.position.y, W.camera.position.z, this.camYaw || 0);
     this.hudT -= dt;
@@ -699,6 +711,8 @@ class Game {
         look = V3().set(0, 0, 0);
       }
     }
+    // test pages can park the camera anywhere (window.__camAt = { pos, look })
+    if (P.has('test') && window.__camAt) { pos = window.__camAt.pos; look = window.__camAt.look; quat = null; }
     cam.position.copy(pos);
     if (quat) cam.quaternion.copy(quat); else cam.lookAt(look);
     if (this.shake > 0 && settings.shake) {
@@ -822,7 +836,9 @@ class Game {
         case 'hit': fx.redPixels(e.pos, 8); audio.thud(e.pos); if (p && e.by === p.id) this.hitmark(); break;
         case 'down':
           fx.redPixels(e.pos, 22, true);
-          if (e.by != null) this.addFeed(`${name(e.by)} ${e.cause === 'sea' ? 'knocked' : e.cause === 'shot' ? 'shot' : 'blew up'} ${name(e.id)}${e.cause === 'sea' ? ' overboard' : ''}`);
+          if (e.cause === 'sea') this.sharks.rush(e.pos);
+          if (e.cause === 'slashed' && e.by != null) this.addFeed(`${name(e.by)} cut down ${name(e.id)}`);
+          else if (e.by != null) this.addFeed(`${name(e.by)} ${e.cause === 'sea' ? 'knocked' : e.cause === 'shot' ? 'shot' : 'blew up'} ${name(e.id)}${e.cause === 'sea' ? ' overboard' : ''}`);
           else if (e.cause === 'sea') this.addFeed(`${name(e.id)} fell in the sea`);
           if (p && e.id === p.id) {
             this.shake = 0.3;
@@ -861,6 +877,11 @@ class Game {
           if (this.canWatch()) { this.watch = q.id; this.watchPos = null; }
           break;
         }
+        case 'weather':
+          if (e.kind === 'fog') this.toast('A thick fog is rolling in…');
+          else if (e.kind === 'rain') this.toast('Rain! Here comes a squall.');
+          else this.toast(e.was === 'fog' ? 'The fog is lifting.' : 'The rain is easing off.');
+          break;
         case 'warmupOver': audio.bell(1); this.big('Warm-up over!', 1.6); this.toast('Ships repaired and scores reset. The real match starts now.'); break;
         case 'over': audio.bell(1); break;
       }
@@ -1091,6 +1112,7 @@ function loop(now) {
     W.camera.lookAt(s.toWorld(new THREE.Vector3(-1.8, 4.6, 1.6)));
     menuWorld.avatar.update(m.t, -1, W.camera.position);
     menuWorld.avatar.views[0].tag.visible = false;
+    W.setAtmosphere(null, 0, m.t, W.camera.position, 0.016); audio.setRain(0);
     W.update(m.t, W.camera.position);
   }
   if (current !== 'shop') W.renderer.render(W.scene, W.camera);

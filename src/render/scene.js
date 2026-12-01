@@ -26,14 +26,20 @@ export function createScene(quality) {
     new THREE.SphereGeometry(800, 32, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: SKY_TOP }, horizon: { value: SKY_HORIZON }, sun: { value: sunDir } },
+      uniforms: { top: { value: SKY_TOP.clone() }, horizon: { value: SKY_HORIZON.clone() }, sun: { value: sunDir }, sunAmt: { value: 1 }, stars: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sun; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sun; uniform float sunAmt; uniform float stars; varying vec3 vDir;
+        float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
         void main(){
           float h = clamp(vDir.y, 0.0, 1.0);
           vec3 c = mix(horizon, top, pow(h, 0.55));
           float s = max(dot(normalize(vDir), sun), 0.0);
-          c += vec3(1.0,0.9,0.7) * (pow(s, 900.0) * 3.0 + pow(s, 12.0) * 0.25);
+          c += vec3(1.0,0.9,0.7) * (pow(s, 900.0) * 3.0 + pow(s, 12.0) * 0.25) * sunAmt;
+          // at night: a pale moon opposite the old sun, and stars
+          float mo = max(dot(normalize(vDir), normalize(vec3(-sun.x, sun.y, -sun.z))), 0.0);
+          c += vec3(0.8, 0.85, 1.0) * (pow(mo, 1400.0) * 2.0 + pow(mo, 30.0) * 0.08) * stars;
+          vec3 cell = floor(normalize(vDir) * 260.0);
+          c += vec3(step(0.9965, hash(cell)) * stars * h);
           gl_FragColor = vec4(c, 1.0);
         }`,
     }),
@@ -79,7 +85,7 @@ export function createScene(quality) {
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       time: { value: 0 }, sun: { value: sunDir },
       deep: { value: new THREE.Color('#063f63') }, shallow: { value: new THREE.Color('#1a7f99') },
-      skyc: { value: new THREE.Color('#8fc4dc') },
+      skyc: { value: new THREE.Color('#8fc4dc') }, sunAmt: { value: 1 },
     }]),
     vertexShader: `
       uniform float time; varying vec3 vWorld; varying float vH;
@@ -94,7 +100,7 @@ export function createScene(quality) {
         #include <fog_vertex>
       }`,
     fragmentShader: `
-      uniform vec3 sun; uniform vec3 deep; uniform vec3 shallow; uniform vec3 skyc; uniform float time;
+      uniform vec3 sun; uniform vec3 deep; uniform vec3 shallow; uniform vec3 skyc; uniform float time; uniform float sunAmt;
       varying vec3 vWorld; varying float vH;
       #include <fog_pars_fragment>
       void main(){
@@ -109,14 +115,14 @@ export function createScene(quality) {
         vec3 v = normalize(cameraPosition - vWorld);
         float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
         float diff = max(dot(n, sun), 0.0);
-        vec3 c = mix(deep, shallow, clamp(vH * 1.2 + 0.4, 0.0, 1.0)) * (0.6 + 0.5 * diff);
+        vec3 c = mix(deep, shallow, clamp(vH * 1.2 + 0.4, 0.0, 1.0)) * (0.6 + 0.5 * diff * sunAmt);
         c = mix(c, skyc, fres * 0.6);
         vec3 r = reflect(-sun, n);
         float spec = pow(max(dot(r, v), 0.0), 90.0);
-        c += vec3(1.0, 0.95, 0.82) * spec * 1.2;
+        c += vec3(1.0, 0.95, 0.82) * spec * 1.2 * sunAmt;
         // foam only on the tallest crests
         float foam = smoothstep(0.42, 0.56, vH + 0.07 * sin(q.x * 1.7 + time) * sin(q.y * 1.3 - time));
-        c = mix(c, vec3(0.9, 0.96, 1.0), foam * 0.55);
+        c = mix(c, vec3(0.9, 0.96, 1.0) * (0.25 + 0.75 * sunAmt), foam * 0.55);
         // see a little way into the water near you, opaque at a distance and at low angles
         float dist = length(cameraPosition - vWorld);
         float alpha = mix(0.72, 1.0, clamp(fres * 1.6 + foam + dist / 70.0, 0.0, 1.0));
@@ -167,6 +173,50 @@ export function createScene(quality) {
     scene.add(g);
   }
 
+  // ---------- weather and night ----------
+  const skyU = sky.material.uniforms;
+  const LOOKS = {
+    clear: { top: '#3a86d4', horizon: '#d6ecf5', fog: '#5b9fc0', near: 90, far: 330, sun: 1, hemi: 1, deep: '#063f63', shallow: '#1a7f99', skyc: '#8fc4dc', cloud: '#ffffff' },
+    fog:   { top: '#9aa8b0', horizon: '#c3ccd0', fog: '#b4bec3', near: 4, far: 48, sun: 0.4, hemi: 0.9, deep: '#24465a', shallow: '#3d6e80', skyc: '#b4bec3', cloud: '#c9d0d3' },
+    rain:  { top: '#4f5d6b', horizon: '#8a96a0', fog: '#76838d', near: 20, far: 130, sun: 0.4, hemi: 0.75, deep: '#0c3449', shallow: '#22596b', skyc: '#76838d', cloud: '#6b747b' },
+    night: { top: '#03081a', horizon: '#14203a', fog: '#0b1424', near: 35, far: 190, sun: 0.12, hemi: 0.22, deep: '#02121f', shallow: '#082a3a', skyc: '#14203a', cloud: '#1c2436' },
+  };
+  for (const L of Object.values(LOOKS)) for (const k in L) if (typeof L[k] === 'string') L[k] = new THREE.Color(L[k]);
+  const mixLook = (a, b, t) => { const o = {}; for (const k in a) o[k] = typeof a[k] === 'number' ? a[k] + (b[k] - a[k]) * t : a[k].clone().lerp(b[k], t); return o; };
+  let brightness = 1;
+  // rain: streaks that fall around the camera
+  const DROPS = quality === 'low' ? 500 : 1400;
+  const rainGeo = new THREE.BufferGeometry();
+  const rainPos = new Float32Array(DROPS * 6);
+  for (let n = 0; n < DROPS; n++) { const x = (Math.random() - 0.5) * 50, y = Math.random() * 30, z = (Math.random() - 0.5) * 50; rainPos.set([x, y, z, x + 0.05, y - 0.7, z], n * 6); }
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xaab8c4, transparent: true, opacity: 0, fog: false }));
+  rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+  let atmos = { night: 0 };
+  function setAtmosphere(weather, night, t, focus, dt) {
+    const a = weather ? weather.amount : 0, kind = weather ? weather.kind : 'clear';
+    let L = kind === 'clear' ? LOOKS.clear : mixLook(LOOKS.clear, LOOKS[kind], a);
+    if (night > 0) L = mixLook(L, LOOKS.night, night * (kind === 'fog' ? 0.8 : 1));
+    skyU.top.value.copy(L.top); skyU.horizon.value.copy(L.horizon);
+    skyU.sunAmt.value = L.sun * (1 - night); skyU.stars.value = night * (1 - a * 0.9);
+    scene.fog.color.copy(L.fog); scene.fog.near = L.near; scene.fog.far = L.far;
+    scene.background = L.horizon;
+    sun.intensity = 2.4 * L.sun; sun.color.setHex(0xfff1d6).lerp(new THREE.Color(0x9fb5ff), night);
+    hemi.intensity = 1.25 * (0.85 + 0.15 * brightness) * L.hemi;
+    waterMat.uniforms.sunAmt.value = L.sun * (1 - night * 0.85);
+    waterMat.uniforms.deep.value.copy(L.deep); waterMat.uniforms.shallow.value.copy(L.shallow); waterMat.uniforms.skyc.value.copy(L.skyc);
+    cloudMat.color.copy(L.cloud);
+    const r = kind === 'rain' ? a : 0;
+    rain.visible = r > 0.02; rain.material.opacity = 0.55 * r;
+    if (rain.visible) {
+      rain.position.set(focus.x, 0, focus.z);
+      const p = rainGeo.attributes.position.array, fall = 22 * (dt || 0.016);
+      for (let n = 0; n < DROPS; n++) { let y = p[n * 6 + 1] - fall; if (y < -1) y += 31; p[n * 6 + 1] = y; p[n * 6 + 4] = y - 0.7; }
+      rainGeo.attributes.position.needsUpdate = true;
+    }
+    atmos = { night, rain: r, fog: kind === 'fog' ? a : 0 };
+  }
+
   function resize() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -187,12 +237,13 @@ export function createScene(quality) {
   }
   // 1 = the old look; the default is a little softer on the eyes
   function setBrightness(b) {
+    brightness = b;
     renderer.toneMappingExposure = 1.05 * b;
     hemi.intensity = 1.25 * (0.85 + 0.15 * b);
   }
 
   return {
-    renderer, scene, camera, sun, water, setQuality, setBrightness,
+    renderer, scene, camera, sun, water, setQuality, setBrightness, setAtmosphere, get atmos() { return atmos; },
     update(t, focus) {
       waterMat.uniforms.time.value = t;
       sun.position.copy(focus).addScaledVector(sunDir, 60);

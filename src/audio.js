@@ -106,6 +106,26 @@ export class Audio {
     n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + 0.05);
   }
   bigBoom(pos) { this.boom(pos); this.boom(pos); this.crack(pos, true); }
+  // steady rain on the sea and the decks, 0 to 1
+  setRain(amount) {
+    if (!this.ctx) return;
+    if (!this.rainNode) {
+      const c = this.ctx, n = this.noiseSrc(), f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 900;
+      const g = c.createGain(); g.gain.value = 0; n.connect(f); f.connect(g); g.connect(this.sfx); n.start();
+      this.rainNode = g;
+    }
+    this.rainNode.gain.setTargetAtTime(amount * 0.16, this.ctx.currentTime, 0.4);
+  }
+  // a shark snapping its jaws
+  chomp(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.9);
+    for (const dt of [0, 0.12]) {
+      const n = this.noiseSrc(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+      const g = c.createGain(); g.gain.setValueAtTime(0.9, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.09);
+      n.connect(f); f.connect(g); g.connect(out); n.start(t + dt); n.stop(t + dt + 0.1);
+    }
+  }
   // iron being hit: a short ringing clang
   clang(pos) {
     if (!this.ctx) return;

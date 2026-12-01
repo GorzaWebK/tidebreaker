@@ -123,7 +123,7 @@ export class BotDirector {
       // only snipers stay up the mast
       if (p.inNest && br.role !== 'snipe') { this.press(p, br); continue; }
       if (!p.manning && !p.inPC && !p.keg && br.role !== 'defuse') {
-        const range = p.inNest ? 95 : br.role === 'guard' || br.role === 'board' ? 60 : 14;
+        const range = (p.inNest ? 95 : br.role === 'guard' || br.role === 'board' ? 60 : 14) * Math.max(0.3, m.visibility());
         if (this.shootIfSeen(p, br, dt, diff, range)) continue;
       }
       switch (br.role) {
