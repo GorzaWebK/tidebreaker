@@ -46,7 +46,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(1500);
   console.log('host counts guest shots', shots0, '->', await host.evaluate(id => __tb.game.match.pirates[id].stats.shots, gid));
   // guest walks up to a cannon, mans it and fires
-  await guest.evaluate(() => { const g = __tb.game, p = g.local, c = p.home.cannons.find(x => !x.manner && !x.broken) || p.home.cannons[0]; p.ship = p.home; p.pos.set(c.pos.x, c.pos.y + 0.01, c.pos.z - 1.1); p.vel.set(0, 0, 0); });
+  // the host refuses teleports from guests, so move the guest from the host's side (a tp bump makes the guest snap there)
+  await host.evaluate(id => { const m = __tb.game.match, p = m.pirates[id], c = p.home.cannons.find(x => !x.manner && !x.broken) || p.home.cannons[0]; p.ship = p.home; p.pos.set(c.pos.x, c.pos.y + 0.01, c.pos.z - 1.1); p.vel.set(0, 0, 0); p.tp++; }, gid);
   await sleep(1200);
   await guest.keyboard.down('KeyE'); await sleep(150); await guest.keyboard.up('KeyE');
   await sleep(1500);
