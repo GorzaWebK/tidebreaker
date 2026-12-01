@@ -51,7 +51,7 @@ export function encodeSnap(m, cache, full = false) {
       r2(p.flyPos.x), r2(p.flyPos.y), r2(p.flyPos.z), r2(p.flyVel.x), r2(p.flyVel.y), r2(p.flyVel.z),
       p.keg ? p.keg.home.id : -1, r2(p.vel.x), r2(p.vel.z),
       st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs, p.downBy ? p.downBy.id : -1,
-      Math.max(0, C.SLOTS.indexOf(p.slot)), p.hooks, p.zip ? 1 : 0]);
+      Math.max(0, C.SLOTS.indexOf(p.slot)), p.hooks, p.zip ? 1 : 0, st.nestKOs, st.slashKOs, st.zips]);
   }
   for (const b of m.balls) out.b.push(r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.vel.x), r2(b.vel.y), r2(b.vel.z), b.under >= 0 ? r2(b.under) : -1);
   // ziplines: id, then each end as ship, local x/y/z, the spot you step off at
@@ -141,6 +141,7 @@ export function applySnap(m, snap, localId) {
     p.flyPos.set(a[15], a[16], a[17]); p.flyVel.set(a[18], a[19], a[20]);
     p.keg = a[21] >= 0 ? m.ships[a[21]].keg : null;
     const st = p.stats; [st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs] = a.slice(24, 31);
+    if (a.length > 35) [st.nestKOs, st.slashKOs, st.zips] = a.slice(35, 38);
     p.downBy = a[31] >= 0 ? m.pirates[a[31]] : null;
     const hostPos = new THREE.Vector3(a[2], a[3], a[4]);
     if (id === localId) {

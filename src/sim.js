@@ -130,7 +130,8 @@ export class Pirate {
     this.input = { mx: 0, mz: 0, jump: false, fire: false, aim: false, use: false, alt: false, place: false, sprint: false, crouch: false, slot: 0, dyaw: 0, dpitch: 0 };
     this.crouch = false;
     this.latch = {};
-    this.stats = { shots: 0, hits: 0, knockouts: 0, planks: 0, kegs: 0, blocks: 0, downs: 0 };
+    // nestKOs: musket knockouts from the crow's nest; slashKOs: cutlass knockouts; zips: ropes ridden (for challenges)
+    this.stats = { shots: 0, hits: 0, knockouts: 0, planks: 0, kegs: 0, blocks: 0, downs: 0, nestKOs: 0, slashKOs: 0, zips: 0 };
     this.alive = false; this.out = false; this.respawnT = 0.2 + id * 0.03;
     this.manning = null; this.inPC = null; this.inNest = null; this.flying = false;
     this.flyPos = V(); this.flyVel = V(); this.flyFrom = null; this.flyT = 0;
@@ -773,7 +774,11 @@ export class Match {
     p.stats.downs++;
     const killer = by || (p.lastHitBy && this.t - p.lastHitT < 7 ? p.lastHitBy : null);
     const credit = killer && killer.home !== p.home ? killer : null;
-    if (credit) credit.stats.knockouts++;
+    if (credit) {
+      credit.stats.knockouts++;
+      if (cause === 'slashed') credit.stats.slashKOs++;
+      if (cause === 'shot' && credit.inNest && credit.gun() === 'musket') credit.stats.nestKOs++;
+    }
     p.downBy = credit;
     if (p.home.intactPlatforms().length && !p.home.out) p.respawnT = C.RESPAWN;
     else p.out = true;
@@ -963,6 +968,7 @@ export class Match {
       const end = r[z.to];
       p.ship = end.ship; p.pos.copy(end.stand); p.zip = null; p.zipping = false; p.tp++;
       if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z)) this.unwedge(p);
+      p.stats.zips++;
       this.emit({ type: 'zipLand', id: p.id });
     }
   }

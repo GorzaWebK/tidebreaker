@@ -9,6 +9,7 @@ import { ShipView } from './render/shipview.js';
 import { PiratesView, KegsView, buildPirate } from './render/piratesview.js';
 import { makePet, applyGunSkin } from './render/cosmetics.js';
 import { Fx } from './render/fx.js';
+import * as CH from './challenges.js';
 import { RopesView } from './render/ropes.js';
 import { Lanterns, Sharks, Kraken, ShipAnimals } from './render/sealife.js';
 import * as I from './render/items.js';
@@ -75,10 +76,23 @@ function show(name) {
   if (name === 'account') refreshAccount();
   if (name === 'settings') refreshSettings();
 }
+// today's three challenges and this week's one, on a board on the home screen
+function renderChallenges() {
+  const L = CH.list(account);
+  const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+  const hrs = Math.max(1, Math.ceil((midnight - Date.now()) / 3600000));
+  $('chalBoard').innerHTML = `<h4>Challenges <small>new ones in ${hrs}h</small></h4>` + L.map(c => `
+    <div class="ch${c.done ? ' done' : ''}${c.weekly ? ' wk' : ''}">
+      <div class="t">${c.weekly ? '<b>Weekly:</b> ' : ''}${c.text}</div>
+      <div class="bar"><i style="width:${Math.round(c.prog / c.goal * 100)}%"></i></div>
+      <div class="n">${c.done ? 'Done!' : `${c.prog} / ${c.goal}`} <span class="pay">+${c.weekly ? CH.WEEKLY_PAY : CH.DAILY_PAY}</span></div>
+    </div>`).join('');
+}
 function refreshHome() {
   $('coinCount').textContent = account.doubloons.toLocaleString();
-  $('meName').textContent = account.name;
+  $('meName').textContent = `${account.name} · Lv ${CH.levelOf(account.xp || 0).level}`;
   const st = account.stats;
+  renderChallenges();
   $('recordNote').innerHTML = st.matches ? `${st.wins} <b>wins</b><br>${st.knockouts} knocked out<br>${st.planks} planks nailed` : account.tutorialDone ? `No battles yet.<br><b>Set sail!</b>` : `New here?<br><button class="linkish" data-go="tutorial">Try the tutorial</button>`;
   if (menuWorld && menuWorld.avatar) {
     W.scene.remove(menuWorld.root);
@@ -1122,9 +1136,22 @@ class Game {
       account.doubloons += total;
       account.stats.matches++; if (won) account.stats.wins++;
       account.stats.knockouts += st.knockouts; account.stats.planks += st.planks; account.stats.kegs += st.kegs;
+      // challenges: a clean win means none of your crew's respawn platforms were smashed
+      const cleanWin = won && p.home.platforms.every(pl => !pl.broken) ? 1 : 0;
+      const finished = m.endless ? [] : CH.addMatch(account, { ...st, win: won ? 1 : 0, cleanWin });
+      const bonus = finished.reduce((a, c) => a + c.pay, 0);
+      // levels: every doubloon earned in a match is a point of experience
+      const before = CH.levelOf(account.xp || 0);
+      account.xp = (account.xp || 0) + total;
+      const after = CH.levelOf(account.xp);
+      const levelPay = (after.level - before.level) * CH.LEVEL_PAY;
+      account.doubloons += bonus + levelPay;
       A.saveAccount(account);
       $('resCoins').innerHTML = `<span class="coin"></span> +${total} doubloons <small>(${parts.map(x => `${x[0]} ${x[1]}`).join(' · ')})</small>`;
-    } else $('resCoins').innerHTML = '';
+      $('resExtra').innerHTML = finished.map(c => `<div class="chaldone">Challenge done: ${c.text} <b>+${c.pay}</b></div>`).join('')
+        + (levelPay ? `<div class="chaldone lvl">Level up! You're level ${after.level} <b>+${levelPay}</b></div>` : '')
+        + `<div class="lvlbar"><span>Level ${after.level}</span><i><b style="width:${Math.round(after.into / after.need * 100)}%"></b></i><small>${after.into} / ${after.need}</small></div>`;
+    } else { $('resCoins').innerHTML = ''; $('resExtra').innerHTML = ''; }
     $('resTable').innerHTML = m.ships.map(s => {
       const crew = m.pirates.filter(q => q.home === s);
       return `<div><h4 style="color:${this.colors[s.id]}">${s.name}${m.winner === s ? ' (winner)' : ''}</h4><table><tr><th>Pirate</th><th>KOs</th><th>Hits</th><th>Planks</th><th>Kegs</th></tr>${crew.map(q => `<tr class="${q.isLocal ? 'you-row' : ''}"><td>${q.name}</td><td>${q.stats.knockouts}</td><td>${q.stats.hits}</td><td>${q.stats.planks}</td><td>${q.stats.kegs}</td></tr>`).join('')}</table></div>`;
