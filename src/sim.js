@@ -247,6 +247,14 @@ export class Match {
     return this.endless ? C.OUT_AT : C.OUT_AT + (C.SINK_TO - C.OUT_AT) * f;
   }
 
+  // same side? (same crew, or same team in team games). Pirates or ships.
+  // Friendly fire: guns, cutlasses and cannonballs never hurt your own side. Kegs hurt everyone near them.
+  friends(a, b) {
+    if (!a || !b) return false;
+    const sa = a.home || a, sb = b.home || b;
+    return sa === sb || (sa.team != null && sa.team === sb.team);
+  }
+
   emptySeat(p) {
     p.absent = true; p.alive = false; p.out = true; p.respawnT = Infinity;
     p.manning = p.inPC = p.inNest = null; p.flying = false;
@@ -380,7 +388,7 @@ export class Match {
     if (g.kind === 'mast') {
       for (const p of this.pirates) if (p.inNest === g) { p.inNest = null; p.vel.set(0, 0, 0); p.onGround = false; }
     }
-    if (by && by.home !== s) by.stats.blocks += 6;
+    if (by && !this.friends(by, s)) by.stats.blocks += 6;
     this.emit({ type: 'gearBroken', ship: s.id, kind: g.kind, pos: s.toWorld(tA.copy(g.pos).add(tB.set(0, 0.5, 0))) });
   }
 
@@ -795,7 +803,7 @@ export class Match {
     p.planks = 0;
     p.stats.downs++;
     const killer = by || (p.lastHitBy && this.t - p.lastHitT < 7 ? p.lastHitBy : null);
-    const credit = killer && killer.home !== p.home ? killer : null;
+    const credit = killer && !this.friends(killer, p) ? killer : null;
     if (credit) {
       credit.stats.knockouts++;
       if (cause === 'slashed') credit.stats.slashKOs++;
@@ -832,7 +840,7 @@ export class Match {
       const hit = this.raycast(eye, d, gun.range, p);
       if (hit.pirate) {
         const q = hit.pirate;
-        if (q.home !== p.home) {
+        if (!this.friends(q, p)) {
           q.health -= gun.damage;
           q.lastHitBy = p; q.lastHitT = this.t;
           p.stats.hits++;
@@ -840,7 +848,7 @@ export class Match {
           if (q.health <= 0) this.downPirate(q, 'shot', p);
         }
       }
-      else if (hit.block && hit.block.ship !== p.home && Math.random() < gun.blockChance) {
+      else if (hit.block && !this.friends(hit.block.ship, p) && Math.random() < gun.blockChance) {
         const { ship, n } = hit.block;
         if (ship.grid.damage(n, gun.blockDmg)) {
           const [i, j, k] = ship.grid.ijk(n);
@@ -860,7 +868,7 @@ export class Match {
   raycast(o, d, range, skip) {
     let best = range, pirate = null, block = null;
     for (const q of this.pirates) {
-      if (!q.alive || q === skip || (skip && q.home === skip.home)) continue;
+      if (!q.alive || q === skip || (skip && this.friends(q, skip))) continue;
       const feet = q.flying ? q.flyPos : q.ship.toWorld(tA.copy(q.pos), tB);
       // closest approach between the ray and the pirate's vertical middle line
       const c = tC.copy(feet); c.y += q.crouch ? 0.6 : 0.9;
@@ -905,7 +913,7 @@ export class Match {
     // anyone in front of us and within reach
     let hitSomeone = false;
     for (const q of this.pirates) {
-      if (!q.alive || q === p || q.home === p.home || q.flying) continue;
+      if (!q.alive || q === p || this.friends(q, p) || q.flying) continue;
       const at = q.ship.toWorld(tB.copy(q.pos), V());
       const to = at.sub(me);
       if (Math.abs(to.y) > 1.4) continue;
@@ -1160,7 +1168,7 @@ export class Match {
       if (!p.alive) continue;
       const pw = p.flying ? p.flyPos : p.ship.toWorld(tB.copy(p.pos).add(tC.set(0, 0.9, 0)), V());
       const d = pw.distanceTo(wpos);
-      if (d < C.KEG_KO_RADIUS) { p.health = 0; if (by && by.home !== p.home) { p.lastHitBy = by; p.lastHitT = this.t; } }
+      if (d < C.KEG_KO_RADIUS) { p.health = 0; if (by && !this.friends(by, p)) { p.lastHitBy = by; p.lastHitT = this.t; } }
       else if (d < C.KEG_PUSH_RADIUS && p.ship === s && !p.flying) {
         const f = 1 - d / C.KEG_PUSH_RADIUS;
         const dir = s.dirToLocal(V().copy(pw).sub(wpos).normalize());
@@ -1170,7 +1178,7 @@ export class Match {
         if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(12 * f).add(tC.set(0, 5 * f, 0)) });
       }
     }
-    if (by && by.home !== s) by.stats.kegs++;
+    if (by && !this.friends(by, s)) by.stats.kegs++;
     this.emit({ type: 'kegBoom', ship: s.id, home: k.home.id, pos: wpos, broken, by: by ? by.id : null });
     this.spawnDebris(s, broken, wpos, 1.6);
   }
@@ -1196,7 +1204,7 @@ export class Match {
         if (dead) break;
         // flying pirates can be swatted out of the air
         for (const p of this.pirates) {
-          if (p.alive && p.flying && p.flyPos.distanceTo(ball.pos) < 0.7 && p.home !== ball.owner?.home) {
+          if (p.alive && p.flying && p.flyPos.distanceTo(ball.pos) < 0.7 && !this.friends(p, ball.owner)) {
             p.health = 0; p.lastHitBy = ball.owner; p.lastHitT = this.t;
             this.downPirate(p, 'blast', ball.owner);
           }
@@ -1260,7 +1268,7 @@ export class Match {
       const [i, j, k] = g.ijk(n);
       broken.push({ n, type: g.type[n], pos: s.toWorld(g.center(i, j, k, c3)), loose: true });
     }
-    if (by && by.home !== s) by.stats.blocks += broken.filter(b => g.counts(b.n)).length;
+    if (by && !this.friends(by, s)) by.stats.blocks += broken.filter(b => g.counts(b.n)).length;
     return broken;
   }
 
@@ -1282,13 +1290,13 @@ export class Match {
 
   impact(s, hit, ball) {
     const lp = hit.local, shooter = ball.owner;
-    if (shooter && shooter.home !== s) shooter.stats.hits++;
+    if (shooter && !this.friends(shooter, s)) shooter.stats.hits++;
     if (hit.keg) { this.explodeKeg(hit.keg, shooter); }
-    const rad = this.layout.blast || C.BLAST_SOFT;
-    const broken = this.blast(s, lp, rad, shooter, this.layout.dmg);
-    this.removePlanks(s, lp, rad * 0.9);
+    const rad = this.layout.blast || C.BLAST_SOFT, own = this.friends(s, shooter);
+    const broken = own ? [] : this.blast(s, lp, rad, shooter, this.layout.dmg);
+    if (!own) this.removePlanks(s, lp, rad * 0.9);
     for (const g of s.gear) {
-      if (g.broken) continue;
+      if (g.broken || own) continue;
       let dmg = 0;
       const d = g.pos.distanceTo(lp), reach = C.GEAR_BLAST + g.r * 0.5;
       if (hit.gear === g) dmg = C.GEAR_HIT;
@@ -1298,12 +1306,12 @@ export class Match {
     const k = s.keg;
     if (k.ship === s && (k.state === 'stored' || k.state === 'placed' || k.state === 'lit') && k.pos.distanceTo(lp) < 1.0) this.explodeKeg(k, shooter);
     for (const p of this.pirates) {
-      if (!p.alive || p.ship !== s || p.flying) continue;
+      if (!p.alive || p.ship !== s || p.flying || this.friends(p, shooter)) continue;
       const centre = tA.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
       const d = centre.distanceTo(lp);
       if (hit.pirate === p) {
         p.health = 0;
-        if (shooter && shooter.home !== p.home) { p.lastHitBy = shooter; p.lastHitT = this.t; }
+        if (shooter && !this.friends(shooter, p)) { p.lastHitBy = shooter; p.lastHitT = this.t; }
         continue;
       }
       if (d < C.BLAST_PUSH) {
@@ -1314,7 +1322,7 @@ export class Match {
         p.vel.addScaledVector(dir, C.BLAST_PUSH_SPEED * f); p.vel.y += 3.5 * f; p.onGround = false;
         p.health -= 55 * f;
         if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(C.BLAST_PUSH_SPEED * f).add(tC.set(0, 3.5 * f, 0)) });
-        if (shooter && shooter.home !== p.home) { p.lastHitBy = shooter; p.lastHitT = this.t; }
+        if (shooter && !this.friends(shooter, p)) { p.lastHitBy = shooter; p.lastHitT = this.t; }
       }
     }
     const wpos = s.toWorld(lp);
