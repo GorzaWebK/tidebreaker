@@ -701,6 +701,14 @@ export class Match {
   // before we last moved them ourselves (tp) or from a different ship
   moveRemote(p, dt) {
     if (p.netPos && p.netShip === p.ship.id && p.netTp === p.tp) {
+      // a quick sanity check on where a player says they are: nobody runs faster than a sprint,
+      // and nobody jumps several metres straight up. A move that breaks that
+      // (a modified game, or a bad glitch) is refused and the player is put back where they were.
+      p.moveBudget = Math.min(6, (p.moveBudget ?? 6) + dt * (C.WALK * C.SPRINT * 1.6 + 2));
+      const step = Math.hypot(p.netPos.x - p.pos.x, p.netPos.z - p.pos.z);
+      const bad = step > p.moveBudget || (p.netPos.y - p.pos.y > 2.5 && !p.flying);
+      if (bad) { p.vel.set(0, 0, 0); p.tp++; p.moveBudget = 6; return; }
+      p.moveBudget -= step;
       p.pos.copy(p.netPos); p.vel.copy(p.netVel); p.onGround = p.netGround;
     } else p.vel.set(0, 0, 0);
     if (p.onGround && Math.hypot(p.vel.x, p.vel.z) > 0.5) p.walkPhase += dt * 9;
