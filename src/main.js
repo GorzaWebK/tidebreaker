@@ -440,6 +440,8 @@ addEventListener('keydown', e => {
   if (e.code === 'Digit1') game.local && (game.local.input.slot = 1);
   if (e.code === 'Digit2') game.local && (game.local.input.slot = 2);
   if (e.code === 'Digit3') game.local && (game.local.input.slot = 3);
+  if (game.canWatch() && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) game.cycleWatch(e.code === 'ArrowRight' ? 1 : -1);
+  if (game.canWatch() && e.code === 'Space') { game.watch = -1; e.preventDefault(); }
   if (e.code === 'Digit4') game.local && (game.local.input.slot = 4);
   if (e.code === 'KeyM') { audio.muted = !audio.muted; audio.applyVolume(); }
   if (e.code === 'Escape' && current === 'pause') resume();
@@ -600,6 +602,7 @@ class Game {
     this.pirates.update(t, p && p.alive && !p.flying ? p.id : -1, W.camera.position, p ? p.home : null);
     this.kegs.update(t);
     this.ropes.update(t);
+    this.footsteps(dt);
     if (this.net && this.net.role === 'client') for (const q of m.pirates) if (q.swingT > 0) q.swingT = Math.max(0, q.swingT - dt);
     for (const s of m.ships) if (s.keg.state === 'lit') this.fx.sparks(s.keg.ship.toWorld(new THREE.Vector3(s.keg.pos.x + 0.2, s.keg.pos.y + 0.9, s.keg.pos.z)));
     this.updateGuide(t);
@@ -675,11 +678,18 @@ class Game {
       quat = kc.quat;
       kc.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(2.4 / Math.max(1, pos.distanceTo(kc.at)))), 14, settings.fov);
     } else {
-      // knocked out or watching: circle over a ship, or over the whole ring
+      // knocked out or watching: follow a pirate you picked, circle over your ship, or over the whole ring
       this.killCam = null;
       this.spectateT += dt;
       const focus = p && !p.out && !p.home.out ? p.home : null;
-      if (focus) {
+      const w = this.watchTarget();
+      if (w) {
+        const at = w.flying ? w.flyPos.clone() : w.ship.toWorld(V3().set(w.pos.x, w.pos.y + 1.2, w.pos.z));
+        const back = w.flying ? w.flyVel.clone().setY(0).normalize().negate() : w.ship.dirToWorld(V3().set(-Math.sin(w.yaw), 0, -Math.cos(w.yaw)));
+        const want = at.clone().addScaledVector(back, 3.4).add(V3().set(0, 1.3, 0));
+        this.watchPos = this.watchPos && this.watchPos.distanceTo(want) < 12 ? this.watchPos.lerp(want, Math.min(1, dt * 6)) : want;
+        pos = this.watchPos.clone(); look = at;
+      } else if (focus) {
         const a = this.spectateT * 0.25;
         pos = V3().set(focus.cx + Math.cos(a) * 18, 11, focus.cz + Math.sin(a) * 18);
         look = V3().set(focus.cx, 2, focus.cz);
@@ -757,6 +767,27 @@ class Game {
     if (gun === 'hook') g.userData.claw.visible = p.hooks > 0;
   }
 
+  // footsteps: hollow on deck, dull in the hold, creaky on the stairs; quiet when crouching, louder when running
+  footsteps(dt) {
+    const m = this.match, cam = W.camera.position;
+    this.stepPhase ||= new Map();
+    for (const q of m.pirates) {
+      if (!q.alive || q.flying || q.manning || q.inPC || q.inNest || q.zip || q.zipping || !q.onGround) continue;
+      const speed = Math.hypot(q.vel.x, q.vel.z);
+      if (speed < 0.6) continue;
+      const step = Math.floor(q.walkPhase / Math.PI), last = this.stepPhase.get(q.id);
+      this.stepPhase.set(q.id, step);
+      if (last === undefined || step === last) continue;
+      const wp = q.ship.toWorld(q.pos.clone());
+      if (wp.distanceTo(cam) > 22) continue;
+      const g = q.ship.grid, h = g.spec.hatch, [i, , k] = g.toCell(q.pos.x, q.pos.y - 0.1, q.pos.z);
+      const onStairs = i >= h.i0 && i <= h.i1 && k >= h.k0 && k <= h.k1 && q.pos.y < (C.DECK_J + 1) * C.CELL - 0.2 && q.pos.y > C.CELL + 0.2;
+      const kind = onStairs ? 'stairs' : q.pos.y < C.CELL + 0.6 ? 'hold' : 'deck';
+      const vol = (q.crouch ? 0.35 : speed > 5.5 ? 1.4 : 1) * (q === this.local ? 0.6 : 1);
+      audio.step(wp, kind, vol);
+    }
+  }
+
   // ---------- events: effects, sounds, kill feed ----------
   handleEvents() {
     const m = this.match, p = this.local, fx = this.fx;
@@ -768,9 +799,19 @@ class Game {
         case 'fire': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (e.pos.distanceTo(camPos) < 10) this.shake = Math.max(this.shake, 0.25); break;
         case 'impact':
           if (p && e.by === p.id && e.ship !== p.home.id) this.cannonHit(m.ships[e.ship], e.broken.length);
-          fx.impact(e.pos); audio.crack(e.pos, true); if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
+          fx.impact(e.pos); audio.crack(e.pos, true);
+          // a ball that lands on a cannon or the player cannon rings like iron
+          { const s = m.ships[e.ship]; if (s && s.gear.some(gr => (gr.kind === 'cannon' || gr.kind === 'pcannon') && s.toWorld(gr.pos.clone()).distanceTo(e.pos) < 1.8)) audio.clang(e.pos); } if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
         case 'splash': fx.splash(e.pos, e.big); if (e.big) audio.splash(e.pos, true); break;
-        case 'gunshot': fx.gunSmoke(this.muzzleOf(e), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1; break;
+        case 'gunshot': {
+          fx.gunSmoke(this.muzzleOf(e), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1;
+          // a miss that comes down in the sea: a little plip and splash where it lands
+          if (e.dir.y < -0.01) {
+            const tSea = (e.from.y - 0.2) / -e.dir.y;
+            if (tSea < e.from.distanceTo(e.to) - 0.3) { const at = e.from.clone().addScaledVector(e.dir, tSea); fx.splash(at, false); audio.splash(at, false); }
+          }
+          break;
+        }
         case 'chip': fx.chip(e.pos); audio.knock(e.pos); break;
         case 'swing': { const q = m.pirates[e.id]; if (q) { q.swingT = 0.3; audio.whoosh(q.ship.toWorld(q.pos.clone())); } if (p && e.id === p.id) this.slash = 1; break; }
         case 'hookShot': audio.gun(e.from, 'flintlock'); fx.gunSmoke(e.from, e.to.clone().sub(e.from).normalize()); break;
@@ -810,6 +851,16 @@ class Game {
         case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : e.why === 'hooks' ? "You've used both grappling hooks this game" : 'The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
         case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
+        case 'lastPirate': {
+          const q = m.pirates[e.id];
+          if (!q) break;
+          audio.bell(2);
+          this.big(q === p ? "You're the last one left!" : 'Last pirate standing!', 2.4);
+          this.toast(q === p ? `Hold out for ${q.home.name}!` : `${q.name} is all that's left of ${q.home.name}'s crew`);
+          // anyone watching gets swung round to see them
+          if (this.canWatch()) { this.watch = q.id; this.watchPos = null; }
+          break;
+        }
         case 'warmupOver': audio.bell(1); this.big('Warm-up over!', 1.6); this.toast('Ships repaired and scores reset. The real match starts now.'); break;
         case 'over': audio.bell(1); break;
       }
@@ -900,14 +951,15 @@ class Game {
     $('gun3').innerHTML = `<div class="k">3</div><div class="nm">Cutlass</div>`;
     $('gun4').className = 'board gun small' + (p.slot === 'hook' ? ' on' : '') + (p.hooks > 0 ? '' : ' spent');
     $('gun4').innerHTML = `<div class="k">4 &middot; ${p.hooks} left</div><div class="nm">Hook</div>`;
-    // knocked out
+    // knocked out: hide the kit boards so the panel isn't sitting on top of them
+    for (const el of [$('pcBoard'), $('plankBoard'), document.querySelector('#hud .guns')]) if (el) el.style.visibility = p.alive ? '' : 'hidden';
     const dead = $('dead');
     if (!p.alive && m.state !== 'over') {
       dead.classList.remove('hidden');
       if (p.out) {
         $('deadTitle').textContent = 'Out!';
         $('deadWhy').textContent = p.home.out ? `${p.home.name} is out of the game.` : 'Your respawn platforms are all smashed.';
-        $('deadCount').textContent = 'Watching the rest of the battle…';
+        $('deadCount').innerHTML = this.spectateLine();
       } else {
         $('deadTitle').textContent = 'Knocked out!';
         const by = this.killCam ? m.pirates[this.killCam.by] : null;
@@ -919,7 +971,24 @@ class Game {
     $('prompt').innerHTML = this.promptLine();
   }
 
-  spectateLine() { return 'Watching the bots'; }
+  spectateLine() { const w = this.watchTarget(); return (w ? `Watching ${w.name} of ${w.home.name}` : 'Watching the battle') + ' &nbsp; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> switch &nbsp; <kbd>Space</kbd> whole battle'; }
+
+  // when you're out (or just watching), pick who the camera follows: -1 means the whole battle
+  canWatch() { const p = this.local; return !p || p.out || this.match.state === 'over'; }
+  watchTarget() {
+    if (!this.canWatch() || this.watch == null || this.watch < 0) return null;
+    let q = this.match.pirates[this.watch];
+    // whoever we were following got knocked out: move on to the next pirate still standing
+    if (!q || !q.alive) { this.cycleWatch(1); q = this.match.pirates[this.watch]; }
+    return q && q.alive ? q : null;
+  }
+  cycleWatch(dir) {
+    const alive = this.match.pirates.filter(q => q.alive && !q.absent);
+    if (!alive.length) { this.watch = -1; return; }
+    const i = alive.findIndex(q => q.id === this.watch);
+    const n = i < 0 ? (dir > 0 ? 0 : alive.length - 1) : (i + dir + alive.length) % alive.length;
+    this.watch = alive[n].id; this.watchPos = null;
+  }
 
   promptLine() {
     const m = this.match, p = this.local;

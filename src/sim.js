@@ -253,7 +253,7 @@ export class Match {
       const k = s.keg, ks = s.spec.kegSpot, g = s.grid;
       Object.assign(k, { ship: s, state: 'stored', carrier: null, fuse: 0, lighter: null });
       k.pos.set(g.colX(ks.i), C.CELL, g.colZ(ks.k)); k.vel.set(0, 0, 0);
-      s.health = 1; s.out = false; s.sink = 0; s.list = 0;
+      s.health = 1; s.out = false; s.sink = 0; s.list = 0; s.lastCalled = false;
     }
     this.balls.length = 0; this.ropes.length = 0;
     for (const p of this.pirates) {
@@ -276,6 +276,13 @@ export class Match {
   }
 
   checkWin() {
+    // a crew down to its very last pirate: call it out once
+    for (const s of this.ships) {
+      if (s.out || s.lastCalled) continue;
+      const crew = this.pirates.filter(p => p.home === s && !p.absent);
+      const left = crew.filter(p => !p.out);
+      if (crew.length > 1 && left.length === 1) { s.lastCalled = true; this.emit({ type: 'lastPirate', id: left[0].id, ship: s.id }); }
+    }
     for (const s of this.ships) {
       if (s.out) continue;
       // empty seats (bots off) don't count: a ship nobody sails can only be wrecked

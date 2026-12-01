@@ -106,6 +106,35 @@ export class Audio {
     n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + 0.05);
   }
   bigBoom(pos) { this.boom(pos); this.boom(pos); this.crack(pos, true); }
+  // iron being hit: a short ringing clang
+  clang(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.55);
+    for (const [f, d] of [[620, 0.35], [1310, 0.22], [2030, 0.12]]) {
+      const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f * (0.97 + Math.random() * 0.06);
+      const g = c.createGain(); g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + d + 0.02);
+    }
+  }
+  // a footstep: 'deck' is hollow planking, 'hold' a dull thump down below, 'stairs' a creaky step
+  step(pos, kind = 'deck', vol = 1) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.35 * vol);
+    const o = c.createOscillator(); o.type = 'sine';
+    const f0 = kind === 'hold' ? 95 : kind === 'stairs' ? 180 : 140;
+    o.frequency.setValueAtTime(f0 * (0.92 + Math.random() * 0.16), t); o.frequency.exponentialRampToValueAtTime(f0 * 0.55, t + 0.08);
+    const g = c.createGain(); g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'hold' ? 0.14 : 0.1));
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.16);
+    const n = this.noiseSrc(); const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = kind === 'hold' ? 500 : 1400; f.Q.value = 1.2;
+    const g2 = c.createGain(); g2.gain.setValueAtTime(kind === 'hold' ? 0.12 : 0.22, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    n.connect(f); f.connect(g2); g2.connect(out); n.start(t); n.stop(t + 0.06);
+    if (kind === 'stairs' && Math.random() < 0.5) {   // the odd creak
+      const o2 = c.createOscillator(); o2.type = 'sawtooth'; o2.frequency.setValueAtTime(260 + Math.random() * 120, t + 0.03); o2.frequency.linearRampToValueAtTime(200, t + 0.18);
+      const f2 = c.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.value = 700;
+      const g3 = c.createGain(); g3.gain.setValueAtTime(0.0, t); g3.gain.linearRampToValueAtTime(0.08, t + 0.05); g3.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      o2.connect(f2); f2.connect(g3); g3.connect(out); o2.start(t + 0.03); o2.stop(t + 0.22);
+    }
+  }
   // a blade or rope cutting the air
   whoosh(pos) {
     if (!this.ctx) return;
