@@ -256,6 +256,7 @@ export class ShipView {
       const gr = v.gear;
       if (gr.kind === 'mast') {
         if (gr.broken) { mastDown = true; v.obj.rotation.x = -Math.min(1, gr.fallT * gr.fallT * 0.9) * 1.45; v.obj.visible = gr.fallT < 5; }
+        else { v.obj.rotation.x = 0; v.obj.visible = true; }   // put back up after the warm-up
         continue;
       }
       v.obj.visible = !gr.broken;

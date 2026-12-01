@@ -18,7 +18,7 @@ export class SnapCache {
 }
 
 export function encodeSnap(m, cache, full = false) {
-  const out = { t: r2(m.t), tm: r2(m.time), st: m.state, cd: r2(m.countdown), ot: r2(m.overT), w: m.winner ? m.winner.id : -1, why: m.why || '', sh: [], pi: [], b: [] };
+  const out = { t: r2(m.t), tm: r2(m.time), st: m.state, cd: r2(m.countdown), wu: r2(m.warmup || 0), ot: r2(m.overT), w: m.winner ? m.winner.id : -1, why: m.why || '', sh: [], pi: [], b: [] };
   m.ships.forEach((s, i) => {
     const g = s.grid, c = cache.ships[i];
     const o = { h: r3(s.health), o: s.out ? 1 : 0, sk: r3(s.sink), l: r3(s.list) };
@@ -89,7 +89,7 @@ export function unpackEvents(list) {
 // (that player moves themselves) unless the host moved them.
 export function applySnap(m, snap, localId) {
   if (Math.abs(snap.t - m.t) > 0.25) m.t = snap.t;
-  m.time = snap.tm; m.state = snap.st; m.countdown = snap.cd; m.overT = snap.ot;
+  m.time = snap.tm; m.state = snap.st; m.countdown = snap.cd; m.warmup = snap.wu || 0; m.overT = snap.ot;
   m.winner = snap.w >= 0 ? m.ships[snap.w] : null; m.why = snap.why;
   snap.sh.forEach((o, i) => {
     const s = m.ships[i], g = s.grid;

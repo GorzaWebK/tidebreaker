@@ -166,7 +166,11 @@ export class Match {
     this.pirates = [];
     this.balls = []; this.debris = []; this.events = [];
     this.t = 0; this.time = 0;
-    this.state = 'countdown'; this.countdown = opts.countdown ?? 3.5; this.overT = 0; this.winner = null;
+    // optional warm-up first: everyone runs about with instant reloads, then the ships are put back as new
+    this.warmup = opts.warmup || 0;
+    // bots off: the bot seats stay empty (nobody spawns there) until a real player takes one
+    this.noBots = !!opts.noBots;
+    this.state = this.warmup > 0 ? 'warmup' : 'countdown'; this.countdown = opts.countdown ?? 3.5; this.overT = 0; this.winner = null;
     // the tutorial never ends on its own: no clock, nobody wins
     this.endless = !!opts.endless;
     const names = NAMES.slice().sort(() => Math.random() - 0.5);
@@ -191,6 +195,8 @@ export class Match {
         this.pirates.push(p);
       }
     }
+    // bots off: the bot seats stay empty (nobody spawns there) until a real player takes one
+    if (this.noBots) for (const p of this.pirates) if (p.isBot) this.emptySeat(p);
     for (const s of this.ships) s.updateHealth();
   }
 
@@ -202,7 +208,12 @@ export class Match {
     this.events.length = 0;
     this.t += dt;
     for (const s of this.ships) s.updateTransform(this.t);
-    if (this.state === 'countdown') {
+    if (this.state === 'warmup') {
+      this.warmup -= dt;
+      for (const s of this.ships) { for (const c of s.cannons) c.reload = 0; s.pcannon.cooldown = 0; }
+      for (const p of this.pirates) for (const k in p.reload) p.reload[k] = 0;
+      if (this.warmup <= 0) this.endWarmup();
+    } else if (this.state === 'countdown') {
       this.countdown -= dt;
       if (this.countdown <= 0) { this.state = 'play'; this.emit({ type: 'start' }); }
     } else if (this.state === 'play') {
@@ -220,6 +231,40 @@ export class Match {
     if (this.state === 'play' && !this.endless) this.checkWin();
   }
 
+  emptySeat(p) {
+    p.absent = true; p.alive = false; p.out = true; p.respawnT = Infinity;
+    p.manning = p.inPC = p.inNest = null; p.flying = false;
+    if (p.keg) this.dropKeg(p);
+  }
+  fillSeat(p) { p.absent = false; p.out = false; p.respawnT = 0; this.spawn(p); }
+
+  // the warm-up is over: put every ship, keg and pirate back to how a match starts, and clear the scores
+  endWarmup() {
+    this.warmup = 0;
+    for (const s of this.ships) {
+      s.grid.reset();
+      s.planks = []; s.plankVersion++;
+      for (const g of s.gear) { g.broken = false; g.hp = g.maxHp; if (g.kind === 'mast') g.fallT = 0; }
+      for (const c of s.cannons) { c.reload = 0; c.manner = null; c.recoil = 0; c.yaw = 0; c.pitch = 0.08; }
+      Object.assign(s.pcannon, { cooldown: 0, occupant: null, yaw: 0, pitch: 0.6 });
+      const k = s.keg, ks = s.spec.kegSpot, g = s.grid;
+      Object.assign(k, { ship: s, state: 'stored', carrier: null, fuse: 0, lighter: null });
+      k.pos.set(g.colX(ks.i), C.CELL, g.colZ(ks.k)); k.vel.set(0, 0, 0);
+      s.health = 1; s.out = false; s.sink = 0; s.list = 0;
+    }
+    this.balls.length = 0;
+    for (const p of this.pirates) {
+      p.manning = p.inPC = p.inNest = null; p.keg = null; p.flying = false; p.planks = 0;
+      if (p.absent) continue;
+      p.out = false;
+      for (const k in p.stats) p.stats[k] = 0;
+      p.downBy = null;
+      this.spawn(p);
+    }
+    this.state = 'countdown'; this.countdown = 3.5;
+    this.emit({ type: 'warmupOver' });
+  }
+
   finish(winner, why) {
     if (this.state === 'over') return;
     this.state = 'over'; this.winner = winner; this.why = why;
@@ -229,8 +274,9 @@ export class Match {
   checkWin() {
     for (const s of this.ships) {
       if (s.out) continue;
-      const crew = this.pirates.filter(p => p.home === s);
-      if (crew.every(p => p.out)) this.knockOutShip(s, 'crew');
+      // empty seats (bots off) don't count: a ship nobody sails can only be wrecked
+      const crew = this.pirates.filter(p => p.home === s && !p.absent);
+      if (crew.length && crew.every(p => p.out)) this.knockOutShip(s, 'crew');
     }
     const left = this.aliveShips();
     if (left.length <= 1) this.finish(left[0] || null, left.length ? 'last' : 'none');
@@ -317,6 +363,7 @@ export class Match {
   }
 
   updatePirate(p, dt) {
+    if (p.absent) return;
     for (const k in p.reload) if (p.reload[k] > 0) p.reload[k] = Math.max(0, p.reload[k] - dt);
     if (!p.alive) {
       if (p.out || this.state === 'over') return;
@@ -327,7 +374,7 @@ export class Match {
       return;
     }
     const inp = p.input;
-    const frozen = this.state !== 'play';
+    const frozen = this.state === 'countdown' || this.state === 'over';
 
     // ---- looking / aiming ----
     if (p.manning) {

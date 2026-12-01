@@ -83,6 +83,7 @@ export class HostSession {
         p.isBot = true; p.remote = null; p.netPos = null; p.brain = null;
         for (const k of ['fire', 'aim', 'alt', 'use', 'place', 'jump']) p.input[k] = false;
         p.input.mx = p.input.mz = 0;
+        if (this.match && this.match.noBots) this.match.emptySeat(p);   // bots off: the seat just goes empty
         this.broadcast({ t: 'roster', id: p.id, name: p.name, cos: p.cosmetics, bot: true });
       }
       this.sendLobby();
@@ -111,9 +112,10 @@ export class HostSession {
     this.sendLobby(); this.list();
   }
   setPublic(pub) { this.opts.pub = pub; if (pub) this.list(); else rooms.setRoom(null); this.sendLobby(); }
+  setBots(on) { if (this.match) return; this.opts.noBots = !on; this.sendLobby(); }
 
   lobbyState(forId) {
-    return { t: 'lobby', code: this.code, ships: this.opts.ships, diff: this.opts.difficulty, pub: !!this.opts.pub, playing: !!this.match, players: this.players.map(p => ({ id: p.id, name: p.name, ship: p.ship, host: !!p.host, you: p.id === forId })) };
+    return { t: 'lobby', code: this.code, ships: this.opts.ships, diff: this.opts.difficulty, pub: !!this.opts.pub, bots: !this.opts.noBots, playing: !!this.match, players: this.players.map(p => ({ id: p.id, name: p.name, ship: p.ship, host: !!p.host, you: p.id === forId })) };
   }
   sendLobby() {
     for (const pl of this.players) if (pl.conn) pl.conn.send(this.lobbyState(pl.id));
@@ -137,7 +139,7 @@ export class HostSession {
     // anyone who didn't fit (shouldn't happen) takes the first bot seat going
     for (const h of this.players) if (!seat.has(h)) { const id = roster.findIndex(r => r.bot); if (id >= 0) { roster[id] = { name: h.name, bot: false, primary: 'musket', cos: h.cos }; seat.set(h, id); } }
     this.roster = roster;
-    const m = new Match({ ships: n, difficulty: this.opts.difficulty, roster: roster.map((r, id) => ({ ...r, local: seat.get(this.players[0]) === id })) });
+    const m = new Match({ ships: n, difficulty: this.opts.difficulty, warmup: C.WARMUP, noBots: !!this.opts.noBots, roster: roster.map((r, id) => ({ ...r, local: seat.get(this.players[0]) === id })) });
     for (const [pl, id] of seat) {
       pl.pirate = m.pirates[id];
       if (pl.conn) { pl.pirate.remote = pl.id; pl.pirate.isBot = false; pl.pend = { u: 0, pl: 0 }; pl.last = null; }
@@ -153,15 +155,17 @@ export class HostSession {
   // someone joining a game that's already going takes over a bot
   dropIn(pl) {
     const m = this.match;
-    const score = s => s.out ? -99 : m.pirates.filter(p => p.home === s && p.isBot && !p.out).length;
+    const free = q => q.isBot && (!q.out || q.absent);
+    const score = s => s.out ? -99 : m.pirates.filter(p => p.home === s && free(p)).length;
     const ships = m.ships.slice().sort((a, b) => score(b) - score(a));
     let p = null;
-    for (const s of ships) { p = m.pirates.find(q => q.home === s && q.isBot && !q.out) || null; if (p) break; }
+    for (const s of ships) { p = m.pirates.find(q => q.home === s && free(q)) || null; if (p) break; }
     if (!p) p = m.pirates.find(q => q.isBot) || null;
     if (!p) { pl.conn.send({ t: 'nope', why: 'That game is full.' }); return; }
     p.isBot = false; p.remote = pl.id; p.brain = null; p.name = pl.name; p.cosmetics = pl.cos;
     for (const k of ['fire', 'aim', 'alt', 'use', 'place', 'jump']) p.input[k] = false;
     p.input.mx = p.input.mz = 0;
+    if (p.absent) m.fillSeat(p);
     pl.pirate = p; pl.ship = p.home.id; pl.pend = { u: 0, pl: 0 }; pl.last = null;
     this.roster[p.id] = { name: pl.name, bot: false, primary: p.primary, cos: pl.cos };
     pl.conn.send({ t: 'start', ships: this.opts.ships, diff: this.opts.difficulty, code: this.code, roster: this.roster, you: p.id, snap: encodeSnap(m, this.cache, true), late: true });
@@ -275,6 +279,7 @@ export class ClientSession {
     m.t += dt;
     if (m.state === 'play') m.time += dt;
     else if (m.state === 'countdown') m.countdown = Math.max(0, m.countdown - dt);
+    else if (m.state === 'warmup') m.warmup = Math.max(0, m.warmup - dt);
     else m.overT += dt;
     for (const s of m.ships) {
       s.updateTransform(m.t);
@@ -305,7 +310,7 @@ export class ClientSession {
       if (inp.slot === 2) p.slot = 'secondary';
       if (inp.slot) this.wantSlot = inp.slot;
       inp.slot = 0;
-      if (!p.manning && !p.inPC && !p.flying && !p.inNest) m.movePirate(p, dt, m.state !== 'play');
+      if (!p.manning && !p.inPC && !p.flying && !p.inNest) m.movePirate(p, dt, m.state === 'countdown' || m.state === 'over');
       if (p.flying) { p.flyVel.y -= C.GRAVITY_BALL * dt; p.flyPos.addScaledVector(p.flyVel, dt); }
     } else p.respawnT = Math.max(0, p.respawnT - dt);
     inp.dyaw = 0; inp.dpitch = 0;

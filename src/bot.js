@@ -113,10 +113,10 @@ export class BotDirector {
     if (this.planT <= 0) { this.planT = 0.8; for (const s of m.ships) if (!s.out) this.plan(s); }
     const diff = C.DIFFICULTY[m.difficulty] || C.DIFFICULTY.normal;
     for (const p of m.pirates) {
-      if (!p.isBot) continue;
+      if (!p.isBot || p.absent) continue;
       const inp = p.input;
       inp.mx = inp.mz = 0; inp.jump = inp.fire = inp.use = inp.alt = inp.place = inp.aim = false;
-      if (!p.alive || m.state !== 'play' || p.flying) { if (p.brain) p.brain.path = null; continue; }
+      if (!p.alive || (m.state !== 'play' && m.state !== 'warmup') || p.flying) { if (p.brain) p.brain.path = null; continue; }
       const br = p.brain || (p.brain = new Brain());
       br.useCool -= dt;
       // shoot back at anyone close who's an enemy, unless busy on a gun or carrying the keg

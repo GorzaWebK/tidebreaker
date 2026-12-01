@@ -85,7 +85,7 @@ function refreshHome() {
 }
 
 let setupMode = 'make';
-const setup = { ships: 2, difficulty: 'normal', vis: 'private' };
+const setup = { ships: 2, difficulty: 'normal', vis: 'private', bots: 'on' };
 function segs(id, key) {
   const el = $(id);
   const paint = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(setup[key])));
@@ -96,7 +96,7 @@ function shipHint() {
   const L = C.LAYOUTS[setup.ships];
   $('shipHint').textContent = `${setup.ships} ships in a ring, every ship for itself. ${L.crew} pirates and ${L.cannons} cannon${L.cannons > 1 ? 's' : ''} on each.`;
 }
-segs('shipSeg', 'ships'); segs('diffSeg', 'difficulty'); segs('visSeg', 'vis'); shipHint();
+segs('shipSeg', 'ships'); segs('diffSeg', 'difficulty'); segs('visSeg', 'vis'); segs('botsSeg', 'bots'); shipHint();
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
@@ -117,8 +117,9 @@ document.addEventListener('click', e => {
   else show(go);
 });
 $('startBtn').addEventListener('click', () => {
-  if (setupMode === 'make') hostOnline({ ships: setup.ships, difficulty: setup.difficulty, pub: setup.vis === 'public' }, false);
-  else startGame({ ships: setup.ships, difficulty: setup.difficulty });
+  const noBots = setup.bots === 'off';
+  if (setupMode === 'make') hostOnline({ ships: setup.ships, difficulty: setup.difficulty, pub: setup.vis === 'public', noBots }, false);
+  else startGame({ ships: setup.ships, difficulty: setup.difficulty, noBots });
 });
 $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') { audio.start(); joinOnline($('joinCode').value); } });
 
@@ -239,12 +240,14 @@ function renderLobby(st) {
   $('lobbyHint').innerHTML = isHost
     ? `Give your friends the code. They type it into the box on the main menu. ${st.pub ? 'Anyone can find this game from <b>Set sail</b> too.' : 'Only people with the code can join.'} Bots fill any empty spots.`
     : `Waiting for the host to start. Click a ship to swap crews.`;
+  if (st.bots === false) $('lobbyHint').innerHTML = $('lobbyHint').innerHTML.replace('Bots fill any empty spots.', 'Bots are off, so empty spots stay empty.');
   for (const [id, key] of [['lobbyShips', 'ships'], ['lobbyVis', 'vis']]) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', key === 'ships' ? Number(b.dataset.v) === st.ships : b.dataset.v === (st.pub ? 'public' : 'private')));
+  $('lobbyBots').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (st.bots === false ? 'off' : 'on')));
   $('lobbyShipsList').innerHTML = Array.from({ length: st.ships }, (_, s) => {
     const crew = st.players.filter(p => p.ship === s);
     const mine = crew.some(p => p.you || (isHost && p.host));
     const rows = crew.map(p => `<div class="who">${p.name.replace(/</g, '')}${p.host ? ' <span class="host">host</span>' : ''}</div>`).join('')
-      + Array.from({ length: Math.max(0, L.crew - crew.length) }, () => '<div class="who bot">bot</div>').join('');
+      + Array.from({ length: Math.max(0, L.crew - crew.length) }, () => `<div class="who bot">${st.bots === false ? 'empty' : 'bot'}</div>`).join('');
     return `<button class="lship${mine ? ' mine' : ''}${crew.length >= L.crew ? ' full' : ''}" data-ship="${s}"><h4 style="color:${colors[s]}">${C.SHIP_NAMES[s]}</h4>${rows}${mine ? '' : crew.length < L.crew ? '<div class="join">Click to join this crew</div>' : ''}</button>`;
   }).join('');
 }
@@ -255,6 +258,7 @@ $('lobbyShipsList').addEventListener('click', e => {
   if (net.role === 'host') net.pick(net.players[0], s); else net.pick(s);
 });
 $('lobbyShips').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setShips(Number(b.dataset.v)); } });
+$('lobbyBots').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setBots(b.dataset.v === 'on'); } });
 $('lobbyVis').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setPublic(b.dataset.v === 'public'); } });
 $('lobbyStart').addEventListener('click', () => { audio.click(); hostStartMatch(); });
 $('lobbyLeave').addEventListener('click', () => { audio.click(); leaveOnline(); show('home'); });
@@ -497,7 +501,7 @@ async function startGame(opts) {
   await step(5);
   dropMenuWorld();
   const spectate = P.has('spectate') || opts.spectate;
-  const match = opts.match || new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: myCos(), spectate, humanShip: 0, endless: !!opts.tutorial, countdown: opts.tutorial ? 0.5 : undefined });
+  const match = opts.match || new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: myCos(), spectate, humanShip: 0, endless: !!opts.tutorial, noBots: !!opts.noBots && !opts.tutorial, countdown: opts.tutorial ? 0.5 : undefined, warmup: opts.tutorial || opts.noWarmup ? 0 : C.WARMUP });
   await step(25);
   const root = new THREE.Group(); W.scene.add(root);
   const colors = colorsFor();
@@ -553,6 +557,7 @@ class Game {
     this.fixBox.renderOrder = 5; this.fixBox.visible = false; this.root.add(this.fixBox);
     this.killCam = null;
     this.buildShipTop();
+    if (match.state === 'warmup') setTimeout(() => { if (game === this) { this.big('Warm-up!', 2.5); this.toast(`${Math.round(match.warmup)} seconds to mess about: instant reloads, and nothing counts.`); } }, 600);
   }
 
   // ---------- per frame ----------
@@ -783,6 +788,7 @@ class Game {
         case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : 'The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
         case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
+        case 'warmupOver': audio.bell(1); this.big('Warm-up over!', 1.6); this.toast('Ships repaired and scores reset. The real match starts now.'); break;
         case 'over': audio.bell(1); break;
       }
     }
@@ -827,7 +833,7 @@ class Game {
     const m = this.match, n = m.n, mini = n > 2, home = this.local ? this.local.home : null;
     const board = s => `<div class="board nail sb${mini ? ' mini' : ''}${home === s ? ' mine' : ''}" data-ship="${s.id}"><div class="row"><span>${s.name}${home === s && !mini ? '<span class="you">YOU</span>' : ''}</span><span class="pct"></span></div><div class="hb"><i style="background:${this.colors[s.id]}"></i><span class="mark"></span></div><div class="plats"></div></div>`;
     const half = n / 2;
-    $('shipTop').innerHTML = m.ships.slice(0, half).map(board).join('') + '<div class="board tclock"><div class="t" id="clock">10:00</div><small>left</small></div>' + m.ships.slice(half).map(board).join('');
+    $('shipTop').innerHTML = m.ships.slice(0, half).map(board).join('') + '<div class="board tclock"><div class="t" id="clock">10:00</div><small id="clockLbl">left</small></div>' + m.ships.slice(half).map(board).join('');
   }
 
   updateHud() {
@@ -842,8 +848,10 @@ class Game {
       el.querySelector('.plats').innerHTML = [0, 1, 2, 3].map(i => `<span class="plat${i < left ? '' : ' gone'}"></span>`).join('') + (m.n === 2 ? `<span style="margin-left:6px">${left} respawn${left === 1 ? '' : 's'} left</span>` : '');
     }
     const left = m.endless ? 0 : Math.max(0, C.MATCH_TIME - m.time);
-    $('clock').textContent = m.endless ? '–' : m.state === 'countdown' ? Math.ceil(m.countdown) : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    $('clock').textContent = m.endless ? '–' : m.state === 'warmup' ? `0:${String(Math.ceil(m.warmup)).padStart(2, '0')}` : m.state === 'countdown' ? Math.ceil(m.countdown) : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     if (m.state === 'countdown' && m.countdown < 3.4) $('big').textContent = Math.ceil(m.countdown);
+    const lbl = m.state === 'warmup' ? 'warm-up' : 'left';
+    if ($('clockLbl').textContent !== lbl) $('clockLbl').textContent = lbl;
     for (const f of this.feed) f.t -= 0.1;
     if (this.feed.length && this.feed[this.feed.length - 1].t <= 0) { this.feed.pop(); $('feed').innerHTML = this.feed.map(f => `<div>${f.html}</div>`).join(''); }
     const hasLocal = !!p;
