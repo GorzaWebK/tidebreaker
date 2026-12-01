@@ -238,6 +238,10 @@ export class ShipView {
       this.ship.planks.forEach((pk, n) => this.planks.setMatrixAt(n, mtx.compose(pk.c, pk.q, one)));
       this.planks.count = this.ship.planks.length;
       this.planks.instanceMatrix.needsUpdate = true;
+      // three.js works out where an instanced mesh is only once, from the planks that existed then
+      // (usually none), and then hides the lot whenever that spot is off screen. Recompute it every
+      // time the planks change, or planks flicker and vanish depending on where you look.
+      this.planks.computeBoundingSphere();
     }
   }
 

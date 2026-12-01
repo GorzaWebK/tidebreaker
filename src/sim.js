@@ -567,6 +567,12 @@ export class Match {
   // ---------- movement ----------
   movePirate(p, dt, frozen) {
     const inp = p.input;
+    // wedged inside something (a block that came back, a gear piece, a plank)? after a moment,
+    // pop out to the nearest clear spot instead of staying stuck
+    if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z, p.bodyH)) {
+      p.wedgedT = (p.wedgedT || 0) + dt;
+      if (p.wedgedT > 0.4) { this.unwedge(p); p.wedgedT = 0; }
+    } else p.wedgedT = 0;
     let mx = frozen ? 0 : inp.mx, mz = frozen ? 0 : inp.mz;
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
@@ -1008,6 +1014,16 @@ export class Match {
     }
     if (by && by.home !== s) by.stats.blocks += broken.filter(b => g.counts(b.n)).length;
     return broken;
+  }
+
+  // nearest clear spot around a stuck pirate: try short steps out in a widening ring, then upwards
+  unwedge(p) {
+    const s = p.ship, o = p.pos.clone();
+    for (const up of [0, 0.5, 1.0, 1.5]) for (let rad = 0.15; rad <= 1.2; rad += 0.15) for (let a = 0; a < 8; a++) {
+      const x = o.x + Math.cos(a * Math.PI / 4) * rad, z = o.z + Math.sin(a * Math.PI / 4) * rad, y = o.y + up;
+      if (!this.collides(s, x, y, z, p.bodyH)) { p.pos.set(x, y, z); p.vel.set(0, 0, 0); if (p.remote) p.tp++; return true; }
+    }
+    return false;
   }
 
   removePlanks(s, lp, r) {

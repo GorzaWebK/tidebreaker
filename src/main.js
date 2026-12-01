@@ -440,6 +440,8 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Tab') $('board').classList.add('hidden'); });
 addEventListener('mousedown', e => { if (!game || !locked) return; if (e.button === 0) mouseDown = true; if (e.button === 2) rightDown = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
+// let go of everything when the window loses focus, so nobody keeps walking or firing while tabbed away
+addEventListener('blur', () => { keys.clear(); mouseDown = false; rightDown = false; });
 addEventListener('contextmenu', e => { if (game) e.preventDefault(); });
 addEventListener('wheel', e => { if (game && game.local && locked) game.local.input.slot = game.local.slot === 'primary' ? 2 : 1; });
 addEventListener('mousemove', e => {
@@ -555,6 +557,12 @@ class Game {
 
   // ---------- per frame ----------
   frame(dt) {
+    this.tick(dt);
+    this.draw(dt);
+  }
+
+  // run the match forward (no drawing). Also called from a background timer while a host's tab is hidden.
+  tick(dt) {
     const m = this.match, p = this.local;
     if (!this.paused || this.net) {
       this.acc += Math.min(dt, 0.1);
@@ -573,6 +581,10 @@ class Game {
         this.handleEvents();
       }
     }
+  }
+
+  draw(dt) {
+    const m = this.match, p = this.local;
     const t = m.t;
     for (const v of this.views) v.update(t);
     this.updateCamera(dt);
@@ -978,8 +990,24 @@ function loop(now) {
   }
   if (current !== 'shop') W.renderer.render(W.scene, W.camera);
   window.__frames = ++frames;
+  lastFrameAt = performance.now();
   requestAnimationFrame(loop);
 }
+
+// Browsers stop drawing hidden tabs, which used to freeze an online game for everyone when the host
+// switched tab or minimised. A timer in a worker keeps ticking in the background, so the host's tab
+// keeps running the match (without drawing) until they come back.
+let lastFrameAt = performance.now(), lastHiddenTick = 0;
+try {
+  const ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33);'], { type: 'text/javascript' })));
+  ticker.onmessage = () => {
+    const now = performance.now();
+    if (!game || !net || net.role !== 'host' || current === 'shop') { lastHiddenTick = now; return; }
+    if (now - lastFrameAt < 250) { lastHiddenTick = now; return; }   // the normal loop is running
+    const dt = Math.min(0.1, (now - (lastHiddenTick || now)) / 1000); lastHiddenTick = now;
+    try { game.tick(dt); } catch (e) { console.error(e); }
+  };
+} catch (e) { /* no workers: the game just pauses while hidden, as before */ }
 buildMenuWorld();
 applySettings();
 show('home');
