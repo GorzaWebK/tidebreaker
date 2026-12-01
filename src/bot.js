@@ -291,6 +291,7 @@ export class BotDirector {
       br.hold = diff.think * (0.6 + Math.random() * 0.8);
       if (!br.aim) { br.hold = 1; return; }
     }
+    if (br.aim.ammo && c.ammo !== br.aim.ammo) p.input.slot = C.AMMO.indexOf(br.aim.ammo) + 1;
     const step = diff.aimSpeed * dt;
     const dy = br.aim.yaw - c.yaw, dp = br.aim.pitch - c.pitch;
     p.input.dyaw = THREE.MathUtils.clamp(dy, -step, step);
@@ -311,16 +312,18 @@ export class BotDirector {
     }).filter(o => o.ang < C.YAW_LIMIT + 0.2).sort((a, b) => (a.ang + a.x.health) - (b.ang + b.x.health));
     if (!options.length) return null;
     const enemy = options[Math.random() < 0.75 ? 0 : (Math.random() * options.length) | 0].x;
-    let target = null;
+    let target = null, ammo = 'round';
     const r = Math.random();
     const crewOnDeck = m.pirates.filter(q => q.alive && q.ship === enemy && q.home !== p.home && q.pos.y > DECK_J * CELL);
     const gearUp = enemy.gear.filter(gg => !gg.broken && gg.kind !== 'mast' && gg.pos.y > DECK_J * CELL);
     if (r < 0.2 && crewOnDeck.length) {
       const q = crewOnDeck[(Math.random() * crewOnDeck.length) | 0];
       target = enemy.toWorld(V().set(q.pos.x, q.pos.y + 0.6, q.pos.z));
+      if (Math.random() < 0.6) ammo = 'shock';
     } else if (r < 0.32 && gearUp.length) {
       const gg = gearUp[(Math.random() * gearUp.length) | 0];
       target = enemy.toWorld(V().copy(gg.pos).add(V().set(0, 0.4, 0)));
+      if (Math.random() < 0.6) ammo = 'chain';
     } else {
       const g = enemy.grid;
       const cands = [];
@@ -342,7 +345,7 @@ export class BotDirector {
     const yaw = Math.atan2(dl.x, dl.z) + err() * diff.aimErr;
     const pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1)) + err() * diff.aimErr * 0.8;
     if (Math.abs(yaw) > C.YAW_LIMIT) return null;
-    return { yaw, pitch: THREE.MathUtils.clamp(pitch, C.PITCH_MIN, C.PITCH_MAX) };
+    return { yaw, pitch: THREE.MathUtils.clamp(pitch, C.PITCH_MIN, C.PITCH_MAX), ammo };
   }
 
   repairer(p, br, dt) {

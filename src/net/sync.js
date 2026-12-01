@@ -37,7 +37,7 @@ export function encodeSnap(m, cache, full = false) {
     }
     o.g = s.gear.map(x => x.broken ? -1 : Math.max(0, Math.round(x.hp)));
     o.bs = s.barrels.map(b => b.stock);
-    o.c = []; for (const cn of s.cannons) o.c.push(r3(cn.yaw), r3(cn.pitch), r2(cn.reload), cn.manner ? cn.manner.id : -1);
+    o.c = []; for (const cn of s.cannons) o.c.push(r3(cn.yaw), r3(cn.pitch), r2(cn.reload), cn.manner ? cn.manner.id : -1, C.AMMO.indexOf(cn.ammo || 'round'));
     const pc = s.pcannon;
     o.pc = [r3(pc.yaw), r3(pc.pitch), r2(pc.cooldown), pc.occupant ? pc.occupant.id : -1];
     const k = s.keg;
@@ -54,7 +54,7 @@ export function encodeSnap(m, cache, full = false) {
       st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs, p.downBy ? p.downBy.id : -1,
       Math.max(0, C.SLOTS.indexOf(p.slot)), p.hooks, p.zip ? 1 : 0, st.nestKOs, st.slashKOs, st.zips]);
   }
-  for (const b of m.balls) out.b.push(r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.vel.x), r2(b.vel.y), r2(b.vel.z), b.under >= 0 ? r2(b.under) : -1);
+  for (const b of m.balls) out.b.push(r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.vel.x), r2(b.vel.y), r2(b.vel.z), b.under >= 0 ? r2(b.under) : -1, C.AMMO.indexOf(b.kind || 'round'));
   // ziplines: id, then each end as ship, local x/y/z, the spot you step off at
   for (const r of m.ropes || []) {
     const e = x => [x.ship.id, r3(x.local.x), r3(x.local.y), r3(x.local.z), r3(x.stand.x), r3(x.stand.y), r3(x.stand.z)];
@@ -113,12 +113,13 @@ export function applySnap(m, snap, localId) {
     o.g.forEach((hp, n) => { const x = s.gear[n]; if (!x) return; x.broken = hp < 0; x.hp = Math.max(0, hp); });
     if (o.bs) o.bs.forEach((v, n) => { if (s.barrels[n]) s.barrels[n].stock = v; });
     s.cannons.forEach((cn, n) => {
-      const j = n * 4, manner = o.c[j + 3] >= 0 ? m.pirates[o.c[j + 3]] : null;
+      const j = n * 5, manner = o.c[j + 3] >= 0 ? m.pirates[o.c[j + 3]] : null;
       if (o.c[j + 2] > cn.reload + 1) cn.recoil = 1;
       cn.reload = o.c[j + 2];
       if (cn.manner && cn.manner.manning === cn && cn.manner !== manner) cn.manner.manning = null;
       cn.manner = manner;
       if (!(manner && manner.id === localId)) { cn.yaw = o.c[j]; cn.pitch = o.c[j + 1]; }
+      cn.ammo = C.AMMO[o.c[j + 4]] || 'round';
     });
     const pc = s.pcannon, occ = o.pc[3] >= 0 ? m.pirates[o.pc[3]] : null;
     if (!(occ && occ.id === localId)) { pc.yaw = o.pc[0]; pc.pitch = o.pc[1]; }
@@ -170,8 +171,8 @@ export function applySnap(m, snap, localId) {
     });
   }
   m.balls = [];
-  for (let n = 0; n < snap.b.length; n += 7) {
+  for (let n = 0; n < snap.b.length; n += 8) {
     const b = snap.b;
-    m.balls.push({ pos: new THREE.Vector3(b[n], b[n + 1], b[n + 2]), vel: new THREE.Vector3(b[n + 3], b[n + 4], b[n + 5]), under: b[n + 6] });
+    m.balls.push({ pos: new THREE.Vector3(b[n], b[n + 1], b[n + 2]), vel: new THREE.Vector3(b[n + 3], b[n + 4], b[n + 5]), under: b[n + 6], kind: C.AMMO[b[n + 7]] || 'round' });
   }
 }

@@ -58,7 +58,7 @@ export class Ship {
       pos: V().set((i + 1) * CELL - g.nx * CELL / 2, (DECK_J + 1) * CELL, g.colZ(g.nz - 3) + CELL * 0.4),
       pivot: V().set((i + 1) * CELL - g.nx * CELL / 2, (DECK_J + 1) * CELL + 0.55, g.colZ(g.nz - 3) + CELL * 0.4),
       floor: floorCells(i, i + 1, g.nz - 4, g.nz - 3, DECK_J),
-      yaw: 0, pitch: 0.08, reload: 0, manner: null, recoil: 0,
+      yaw: 0, pitch: 0.08, reload: 0, manner: null, recoil: 0, ammo: 'round',
     }));
     // player cannon on the forecastle
     {
@@ -439,6 +439,7 @@ export class Match {
     // ---- looking / aiming ----
     if (p.manning) {
       const c = p.manning;
+      if (inp.slot >= 1 && inp.slot <= C.AMMO.length && c.ammo !== C.AMMO[inp.slot - 1]) { c.ammo = C.AMMO[inp.slot - 1]; this.emit({ type: 'ammo', id: p.id, ammo: c.ammo }); }
       c.yaw = THREE.MathUtils.clamp(c.yaw + inp.dyaw, -C.YAW_LIMIT, C.YAW_LIMIT);
       c.pitch = THREE.MathUtils.clamp(c.pitch + inp.dpitch, C.PITCH_MIN, C.PITCH_MAX);
       p.yaw = c.yaw; p.pitch = c.pitch;
@@ -456,7 +457,7 @@ export class Match {
     if (p.flying) { this.updateFlight(p, dt); return; }
 
     // ---- buttons ----
-    if (inp.slot >= 1 && inp.slot <= C.SLOTS.length) p.slot = C.SLOTS[inp.slot - 1];
+    if (inp.slot >= 1 && inp.slot <= C.SLOTS.length && !p.manning) p.slot = C.SLOTS[inp.slot - 1];
     inp.slot = 0;
     if (p.zip) { this.updateZip(p, dt); return; }
     if (p.edge('use')) this.use(p);
@@ -1028,7 +1029,7 @@ export class Match {
     const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
     const m = s.toWorld(V().copy(dl).multiplyScalar(1.35).add(c.pivot));
     const d = s.dirToWorld(dl);
-    this.balls.push({ pos: m.clone(), vel: d.clone().multiplyScalar(C.CANNON_SPEED), owner: p, life: 5, under: -1, from: s });
+    this.balls.push({ pos: m.clone(), vel: d.clone().multiplyScalar(C.CANNON_SPEED), owner: p, life: 5, under: -1, from: s, kind: c.ammo || 'round' });
     p.stats.shots++;
     this.emit({ type: 'fire', pos: m, dir: d, id: p.id });
   }
@@ -1292,15 +1293,19 @@ export class Match {
     const lp = hit.local, shooter = ball.owner;
     if (shooter && !this.friends(shooter, s)) shooter.stats.hits++;
     if (hit.keg) { this.explodeKeg(hit.keg, shooter); }
-    const rad = this.layout.blast || C.BLAST_SOFT, own = this.friends(s, shooter);
-    const broken = own ? [] : this.blast(s, lp, rad, shooter, this.layout.dmg);
-    if (!own) this.removePlanks(s, lp, rad * 0.9);
+    const kind = ball.kind || 'round', A = C.AMMO_INFO[kind];
+    const rad = (this.layout.blast || C.BLAST_SOFT) * (kind === 'chain' ? 0.75 : 1), own = this.friends(s, shooter);
+    const broken = own || !A.blockMul ? [] : this.blast(s, lp, rad, shooter, this.layout.dmg * A.blockMul);
+    if (!own && A.blockMul) this.removePlanks(s, lp, rad * 0.9);
     for (const g of s.gear) {
-      if (g.broken || own) continue;
+      if (g.broken || own || !A.gearMul) continue;
       let dmg = 0;
       const d = g.pos.distanceTo(lp), reach = C.GEAR_BLAST + g.r * 0.5;
       if (hit.gear === g) dmg = C.GEAR_HIT;
       else if (g.kind !== 'mast' && d < reach) dmg = Math.max(1, Math.round(3 * (1 - d / reach)));
+      // chain shot whips through the rigging: masts near where it lands get torn too
+      else if (g.kind === 'mast' && A.mastReach && Math.hypot(g.pos.x - lp.x, g.pos.z - lp.z) < A.mastReach && lp.y > (C.DECK_J + 1) * C.CELL - 0.3) dmg = 4;
+      dmg = Math.round(dmg * A.gearMul);
       if (dmg) { g.hp -= dmg; if (g.hp <= 0) this.breakGear(g, shooter); }
     }
     const k = s.keg;
@@ -1314,19 +1319,21 @@ export class Match {
         if (shooter && !this.friends(shooter, p)) { p.lastHitBy = shooter; p.lastHitT = this.t; }
         continue;
       }
-      if (d < C.BLAST_PUSH) {
-        const f = 1 - d / C.BLAST_PUSH;
+      const pushR = A.push || C.BLAST_PUSH, pushV = A.pushSpeed || C.BLAST_PUSH_SPEED;
+      if (d < pushR) {
+        const f = 1 - d / pushR;
         const dir = tB.copy(centre).sub(lp); dir.y = Math.max(dir.y, 0.2); dir.normalize();
         if (p.manning || p.inPC) this.leave(p);
         if (p.inNest) p.inNest = null;
-        p.vel.addScaledVector(dir, C.BLAST_PUSH_SPEED * f); p.vel.y += 3.5 * f; p.onGround = false;
-        p.health -= 55 * f;
-        if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(C.BLAST_PUSH_SPEED * f).add(tC.set(0, 3.5 * f, 0)) });
+        const up = kind === 'shock' ? 6 : 3.5;
+        p.vel.addScaledVector(dir, pushV * f); p.vel.y += up * f; p.onGround = false;
+        p.health -= (A.hurt ?? 55) * f;
+        if (p.remote) this.emit({ type: 'push', id: p.id, v: dir.clone().multiplyScalar(pushV * f).add(tC.set(0, up * f, 0)) });
         if (shooter && !this.friends(shooter, p)) { p.lastHitBy = shooter; p.lastHitT = this.t; }
       }
     }
     const wpos = s.toWorld(lp);
-    this.emit({ type: 'impact', pos: wpos, ship: s.id, broken, pirate: !!hit.pirate, by: shooter ? shooter.id : null });
+    this.emit({ type: 'impact', pos: wpos, ship: s.id, broken, pirate: !!hit.pirate, by: shooter ? shooter.id : null, kind });
     this.spawnDebris(s, broken, wpos, 1);
   }
 

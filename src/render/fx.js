@@ -28,8 +28,9 @@ export class Fx {
     scene.add(this.glitter);
     this.gl = [];
     // cannonballs
-    this.balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshLambertMaterial({ color: 0x1d1d22 }), 80);
+    this.balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }), 80);
     this.balls.frustumCulled = false;
+    this.chainScale = new THREE.Vector3(2.2, 0.75, 0.75);
     scene.add(this.balls);
     // flying planks
     this.debris = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshLambertMaterial({ color: 0xffffff }), 400);
@@ -101,7 +102,14 @@ export class Fx {
     if (big) for (let i = 0; i < 6; i++) this.puff(pos, { size: 0.5, grow: 2.2, life: 1.4, color: 0xf4fbff, opacity: 0.6, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 0.3, (Math.random() - 0.5) * 3), grav: 0 });
   }
 
-  impact(pos) {
+  impact(pos, kind = 'round') {
+    if (kind === 'shock') {
+      // a blue shockwave and no splinters: it doesn't break anything
+      for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; this.puff(pos, { size: 0.3, grow: 2, life: 0.7, color: 0x6fc4ff, opacity: 0.8, vel: new THREE.Vector3(Math.cos(a) * 7, 0.6, Math.sin(a) * 7), grav: 0 }); }
+      this.puff(pos, { size: 1.2, grow: 3, life: 0.25, color: 0xbfe6ff, opacity: 1, vel: new THREE.Vector3() });
+      this.flash.position.copy(pos); this.flash.distance = 18; this.flash.intensity = 30; this.flashT = 0.1;
+      return;
+    }
     for (let i = 0; i < 8; i++) this.puff(pos, { size: 0.35, grow: 2.6, life: 1.5, color: i < 3 ? 0x9a8a78 : 0xd8d2c8, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4) });
     this.puff(pos, { size: 0.6, grow: 1.8, life: 0.18, color: 0xffb14a, opacity: 1, vel: new THREE.Vector3() });
     this.flash.position.copy(pos); this.flash.distance = 18; this.flash.intensity = 40; this.flashT = 0.1;
@@ -214,13 +222,20 @@ export class Fx {
     if (this.glitter.instanceColor) this.glitter.instanceColor.needsUpdate = true;
 
     // cannonballs with a little smoke trail
+    // chain shot is two balls on a chain, drawn as a spinning stretched ball; shock shot glows blue
+    const now = performance.now() / 1000;
     match.balls.forEach((b, i) => {
-      this.m.makeTranslation(b.pos.x, b.pos.y, b.pos.z);
+      if (b.kind === 'chain') {
+        this.e.set(0, now * 14 + i, 0);
+        this.m.makeRotationFromEuler(this.e).scale(this.chainScale).setPosition(b.pos);
+      } else this.m.makeTranslation(b.pos.x, b.pos.y, b.pos.z);
       this.balls.setMatrixAt(i, this.m);
-      if (b.under < 0 && Math.random() < dt * 30) this.puff(b.pos, { size: 0.12, grow: 1.6, life: 0.6, color: 0xdedede, opacity: 0.5, vel: new THREE.Vector3(0, 0.2, 0), grav: 0 });
+      this.balls.setColorAt(i, this.col.set(b.kind === 'chain' ? 0x8a8a92 : b.kind === 'shock' ? 0x4fb6ff : 0x1d1d22));
+      if (b.under < 0 && Math.random() < dt * 30) this.puff(b.pos, { size: 0.12, grow: 1.6, life: 0.6, color: b.kind === 'shock' ? 0x8fd2ff : 0xdedede, opacity: 0.5, vel: new THREE.Vector3(0, 0.2, 0), grav: 0 });
     });
     this.balls.count = match.balls.length;
     this.balls.instanceMatrix.needsUpdate = true;
+    if (this.balls.instanceColor) this.balls.instanceColor.needsUpdate = true;
 
     // planks
     match.debris.forEach((d, i) => {

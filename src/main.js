@@ -829,7 +829,7 @@ class Game {
         case 'fire': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (e.pos.distanceTo(camPos) < 10) this.shake = Math.max(this.shake, 0.25); break;
         case 'impact':
           if (p && e.by === p.id && e.ship !== p.home.id) this.cannonHit(m.ships[e.ship], e.broken.length);
-          fx.impact(e.pos); audio.crack(e.pos, true);
+          fx.impact(e.pos, e.kind); if (e.kind === 'shock') audio.boom(e.pos); else audio.crack(e.pos, true);
           // a ball that lands on a cannon or the player cannon rings like iron
           { const s = m.ships[e.ship]; if (s && s.gear.some(gr => (gr.kind === 'cannon' || gr.kind === 'pcannon') && s.toWorld(gr.pos.clone()).distanceTo(e.pos) < 1.8)) audio.clang(e.pos); } if (e.pos.distanceTo(camPos) < 12) this.shake = Math.max(this.shake, 0.4 * (1 - e.pos.distanceTo(camPos) / 12)); break;
         case 'splash': fx.splash(e.pos, e.big); if (e.big) audio.splash(e.pos, true); break;
@@ -901,6 +901,7 @@ class Game {
           q.saidLine = C.CHAT[e.n]; q.saidUntil = m.t + 3;
           break;
         }
+        case 'ammo': if (p && e.id === p.id) audio.click(); break;
         case 'nightfall': this.addFeed('<b>Night falls: cannons reload twice as fast, and battered ships start to sink!</b>'); this.toast('Night falls! Cannons reload twice as fast, and battered ships start to sink'); audio.bell(1); break;
         case 'weather':
           if (e.kind === 'fog') this.toast('A thick fog is rolling in…');
@@ -1069,7 +1070,11 @@ class Game {
     const m = this.match, p = this.local;
     if (!p.alive || m.state === 'over') return '';
     if (p.flying) return 'Wheee!';
-    if (p.manning) { const c = p.manning; return c.reload > 0 ? `Reloading… ${c.reload.toFixed(1)}s &nbsp; <kbd>E</kbd> let go` : 'Click to fire &nbsp; <kbd>E</kbd> let go'; }
+    if (p.manning) {
+      const c = p.manning;
+      const ammo = C.AMMO.map((a, n) => `<span class="ammo${(c.ammo || 'round') === a ? ' on' : ''}"><kbd>${n + 1}</kbd> ${C.AMMO_INFO[a].name}</span>`).join(' ');
+      return (c.reload > 0 ? `Reloading… ${c.reload.toFixed(1)}s &nbsp; <kbd>E</kbd> let go` : 'Click to fire &nbsp; <kbd>E</kbd> let go') + `<br>${ammo}`;
+    }
     if (p.inPC) return `Aim, then click to launch yourself${p.keg ? ' and the keg' : ''} &nbsp; <kbd>E</kbd> climb out`;
     if (p.inNest) return '<kbd>E</kbd> climb down';
     // a lit keg right here?

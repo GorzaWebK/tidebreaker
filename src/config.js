@@ -30,6 +30,14 @@ export const GEAR_BLAST = 1.1;      // gear this close to a cannonball impact is
 
 export const GEAR_HP = { cannon: 10, pcannon: 20, barrel: 8, rack: 8, platform: 8, mast: 10 };
 export const GEAR_HIT = 6;          // gear damage from a direct cannonball hit
+// cannon ammo, picked with keys 1-3 while on a cannon
+//  round: the usual ball. chain: weak on the hull, but shreds masts and gear. shock: no damage to the ship, flings pirates away
+export const AMMO = ['round', 'chain', 'shock'];
+export const AMMO_INFO = {
+  round: { name: 'Round shot', blockMul: 1, gearMul: 1 },
+  chain: { name: 'Chain shot', blockMul: 0.35, gearMul: 2, mastReach: 2.6 },
+  shock: { name: 'Shock shot', blockMul: 0, gearMul: 0, push: 5.5, pushSpeed: 17, hurt: 30 },
+};
 
 // ---- player cannon ----
 export const LAUNCH_SPEED = 25;

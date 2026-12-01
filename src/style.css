@@ -279,3 +279,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; margin-right: 3px;
 .lvlbar { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 16px; justify-content: center; }
 .lvlbar i { display: block; width: 240px; height: 10px; background: rgba(0, 0, 0, 0.25); border-radius: 5px; overflow: hidden; }
 .lvlbar i b { display: block; height: 100%; background: #c9962a; }
+
+/* cannon ammo picker in the prompt */
+.ammo { opacity: 0.55; margin: 0 4px; }
+.ammo.on { opacity: 1; color: #ffd27a; }
