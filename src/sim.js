@@ -854,6 +854,8 @@ export class Match {
       credit.stats.knockouts++;
       if (cause === 'slashed') credit.stats.slashKOs++;
       if (cause === 'shot' && credit.inNest && credit.gun() === 'musket') credit.stats.nestKOs++;
+      // bots show off now and then
+      if (credit.brain && Math.random() < 0.15) this.emote(credit);
     }
     p.downBy = credit;
     if (p.home.intactPlatforms().length && !p.home.out) p.respawnT = C.RESPAWN;
@@ -946,6 +948,14 @@ export class Match {
     if (!p || !(n >= 0 && n < C.CHAT.length) || this.t - (p.saidT ?? -9) < 1.5) return;
     p.saidT = this.t;
     (this.saidQueue ||= []).push({ type: 'chat', id: p.id, n });
+  }
+
+  // an emote from the shop (B): just for show, at most one every couple of seconds
+  emote(p) {
+    if (!p || !p.alive || this.t - (p.emoteT ?? -9) < 2.4) return;
+    p.emoteT = this.t;
+    const kind = (p.cosmetics && p.cosmetics.emote) || (p.brain ? ['wave', 'salute', 'point', 'laugh', 'jig', 'bow'][(Math.random() * 6) | 0] : 'wave');
+    (this.saidQueue ||= []).push({ type: 'emote', id: p.id, kind });
   }
 
   // ======================= cutlass =======================

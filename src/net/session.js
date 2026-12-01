@@ -74,6 +74,7 @@ export class HostSession {
       if (msg.t === 'pick' && !this.match) { this.pick(pl, msg.ship | 0); return; }
       if (msg.t === 'in' && this.match && pl.pirate) this.takeInput(pl, msg);
       if (msg.t === 'say' && this.match && pl.pirate) this.match.say(pl.pirate, msg.n | 0);
+      if (msg.t === 'emote' && this.match && pl.pirate) this.match.emote(pl.pirate);
     };
     conn.onClose = () => {
       if (!pl) return;
@@ -364,5 +365,6 @@ export class ClientSession {
   }
 
   say(n) { try { this.conn.send({ t: 'say', n }); } catch (e) { /* gone */ } }
+  emote() { try { this.conn.send({ t: 'emote' }); } catch (e) { /* gone */ } }
   close() { this.closed = true; try { this.conn && this.conn.close(); } catch (e) { /* gone */ } }
 }

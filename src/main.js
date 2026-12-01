@@ -11,6 +11,7 @@ import { makePet, applyGunSkin } from './render/cosmetics.js';
 import { Fx } from './render/fx.js';
 import * as CH from './challenges.js';
 import { RopesView } from './render/ropes.js';
+import { TRAIL_COLORS, EMOTE_WORDS, EMOTE_TIME, poseEmote } from './render/flair.js';
 import { Lanterns, Sharks, Kraken, ShipAnimals } from './render/sealife.js';
 import * as I from './render/items.js';
 import { makeHat } from './render/hats.js';
@@ -363,11 +364,12 @@ function openShop() {
 function shopPreview() {
   const it = shopPick, worn = A.wearing(account, it), owned = A.owns(account, it);
   $('prevName').textContent = it.name;
-  const what = { hat: 'hat', outfit: 'outfit', beard: 'beard', patch: 'look', pet: 'pet', skin: 'gun skin' }[it.slot];
+  const what = { hat: 'hat', outfit: 'outfit', beard: 'beard', patch: 'look', pet: 'pet', skin: 'gun skin', trail: 'trail', emote: 'emote' }[it.slot];
   $('prevText').textContent = worn ? `You're wearing this.` : owned ? (it.price ? 'You own this.' : 'Free for everyone.') : account.doubloons >= it.price ? `${it.price.toLocaleString()} doubloons. Only you see it on your own screen in the shop, but everyone sees it in battle.` : `You need ${(it.price - account.doubloons).toLocaleString()} more doubloons. Win battles, knock pirates out and patch your ship to earn them.`;
+  if (!worn && (it.slot === 'trail' || it.slot === 'emote')) $('prevText').textContent += it.slot === 'trail' ? ' Trails follow you when you fly from the player cannon or ride a zipline.' : ' Press B in battle to do it.';
   const b = $('buyBtn');
   if (worn) { b.textContent = 'Wearing it'; b.disabled = true; }
-  else if (owned) { b.textContent = it.slot === 'skin' ? 'Use this skin' : it.slot === 'pet' ? (it.id === 'none' ? 'Leave pets at home' : 'Take this pet') : `Wear this ${what}`; b.disabled = false; }
+  else if (owned) { b.textContent = it.slot === 'skin' ? 'Use this skin' : it.slot === 'pet' ? (it.id === 'none' ? 'Leave pets at home' : 'Take this pet') : it.slot === 'trail' ? (it.id === 'none' ? 'No trail' : 'Use this trail') : it.slot === 'emote' ? 'Use this emote (B)' : `Wear this ${what}`; b.disabled = false; }
   else { b.innerHTML = `Buy for <span class="coin"></span> ${it.price.toLocaleString()}`; b.disabled = account.doubloons < it.price; }
 }
 document.querySelectorAll('#shop .tab').forEach(b => b.addEventListener('click', () => {
@@ -423,6 +425,21 @@ function startShop3d() {
     else if (it.slot === 'skin') {
       spin = new THREE.Group(); const gun = I.musket(); applyGunSkin(gun, it.id); gun.rotation.y = Math.PI / 2; spin.add(gun);
       c.position.set(0, 0.3, 2.35); c.lookAt(0, 0, 0);
+    } else if (it.slot === 'trail') {
+      // a little swirl of the trail's colours
+      spin = new THREE.Group();
+      const cols = TRAIL_COLORS[it.id] || [0x6b5a44];
+      for (let i = 0; i < 18; i++) {
+        const a = i / 18 * Math.PI * 3, r = 0.15 + i * 0.022;
+        const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035 + i * 0.004, 0), new THREE.MeshLambertMaterial({ color: cols[i % cols.length], transparent: !TRAIL_COLORS[it.id], opacity: TRAIL_COLORS[it.id] ? 1 : 0.25 }));
+        b.position.set(Math.cos(a) * r, -0.25 + i * 0.03, Math.sin(a) * r); spin.add(b);
+      }
+      c.position.set(0, 0.25, 1.6); c.lookAt(0, 0.02, 0);
+    } else if (it.slot === 'emote') {
+      const v = buildPirate(fakePirate({ ...A.DEFAULTS, hat: 'bandana' }, 1), colorsFor()[0]);
+      for (const k in v.guns) v.guns[k].visible = false;
+      spin = v.g; anim = tt => poseEmote(v, it.id, tt % EMOTE_TIME);
+      c.position.set(0, 1.0, 3.1); c.lookAt(0, 0.85, 0);
     } else if (it.slot === 'pet' && it.id !== 'none') {
       spin = makePet(it.id); spin.scale.setScalar(2.2); anim = spin.userData.anim; spin.userData.y0 = -0.3;
       c.position.set(0, 0.25, 1.9); c.lookAt(0, 0.1, 0);
@@ -436,7 +453,7 @@ function startShop3d() {
     }
     sc.add(spin);
     // hats spin all the way round; everything else sways so you see the front
-    return { sc, c, spin, anim, sway: it.slot !== 'hat', base: it.slot === 'pet' ? 0.5 : 0 };
+    return { sc, c, spin, anim, sway: it.slot !== 'hat' && it.slot !== 'trail', base: it.slot === 'pet' ? 0.5 : 0 };
   };
   const slots = () => [...document.querySelectorAll('#shelf .slot')].map((el, i) => ({ el, ...slotScene(tabItems()[Number(el.dataset.n)]), phase: i * 0.7 }));
   let list = slots(), t = 0;
@@ -450,6 +467,7 @@ function startShop3d() {
       cam.setViewOffset(w, h, -w * 0.36, h * 0.1, w, h);
       r.setScissor(0, 0, w, h); r.setViewport(0, 0, w, h);
       if (avatar.pet) avatar.pet.userData.anim(t);
+      if (shopTab === 'emotes') poseEmote(avatar, shopPick.id, t % (EMOTE_TIME + 0.6));
       r.render(s, cam);
       // the shelf scrolls, so only draw the part of each item that's inside it
       const sh = $('shelf').getBoundingClientRect();
@@ -484,6 +502,7 @@ addEventListener('keydown', e => {
   if (game.canWatch() && e.code === 'Space') { game.watch = -1; e.preventDefault(); }
   if (e.code === 'Digit4') game.local && (game.local.input.slot = 4);
   if (e.code === 'KeyV' && !e.repeat && game.local && game.local.alive) game.openChat();
+  if (e.code === 'KeyB' && !e.repeat && game && game.local && game.local.alive) game.doEmote();
   if (e.code === 'KeyM') { audio.muted = !audio.muted; audio.applyVolume(); }
   if (e.code === 'Escape' && current === 'pause') resume();
 });
@@ -647,6 +666,7 @@ class Game {
     for (const v of this.views) v.update(t);
     this.updateCamera(dt);
     this.pirates.update(t, p && p.alive && !p.flying ? p.id : -1, W.camera.position, p ? p.home : null);
+    this.trails(dt);
     this.kegs.update(t);
     this.ropes.update(t);
     this.footsteps(dt);
@@ -919,6 +939,15 @@ class Game {
           if (this.canWatch()) { this.watch = q.id; this.watchPos = null; }
           break;
         }
+        case 'emote': {
+          const q = m.pirates[e.id];
+          if (!q || !EMOTE_WORDS[e.kind]) break;
+          q.emoteKind = e.kind; q.emoteAt = performance.now() / 1000;
+          // only people who can see it hear about it: your own emote, or anyone within shouting distance
+          const seen = p && (q === p || (q.alive && q.ship.toWorld(q.pos.clone()).distanceTo(camPos) < 40));
+          if (seen) this.addFeed(`<span style="color:${this.colors[q.home.id]}">${q.name}</span> ${EMOTE_WORDS[e.kind]}`);
+          break;
+        }
         case 'chat': {
           const q = m.pirates[e.id];
           if (!q) break;
@@ -977,6 +1006,23 @@ class Game {
     c.pick = d < 30 ? -1 : ((Math.round((Math.atan2(c.y, c.x) + Math.PI / 2) / (Math.PI * 2) * n) % n) + n) % n;
     $('chatWheel').querySelectorAll('.cw').forEach((el, i) => el.classList.toggle('on', i === c.pick));
   }
+  // shop trails: coloured puffs behind pirates flying from the player cannon or riding a zipline
+  trails(dt) {
+    for (const q of this.match.pirates) {
+      const cols = q.cosmetics && TRAIL_COLORS[q.cosmetics.trail];
+      if (!cols || !q.alive || !(q.flying || q.zip || q.zipping)) continue;
+      if (Math.random() > dt * 40) continue;
+      const at = q.flying ? q.flyPos.clone() : q.ship.toWorld(q.pos.clone()).add(new THREE.Vector3(0, 0.9, 0));
+      at.x += (Math.random() - 0.5) * 0.3; at.y += (Math.random() - 0.5) * 0.3; at.z += (Math.random() - 0.5) * 0.3;
+      this.fx.puff(at, { size: 0.14, grow: 1.4, life: 0.9, color: cols[(Math.random() * cols.length) | 0], opacity: 0.9, vel: new THREE.Vector3(0, 0.3, 0), grav: 0 });
+    }
+  }
+
+  doEmote() {
+    if (this.net && this.net.role === 'client') this.net.emote();
+    else this.match.emote(this.local);
+  }
+
   closeChat(send) {
     if (!this.chat) return;
     const n = this.chat.pick;

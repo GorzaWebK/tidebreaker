@@ -4,6 +4,7 @@ import * as C from '../config.js';
 import { makeHat } from './hats.js';
 import * as I from './items.js';
 import { OUTFITS, BEARDS, PATCHES, makePet, applyGunSkin } from './cosmetics.js';
+import { poseEmote, EMOTE_TIME } from './flair.js';
 
 const SKIN = ['#f1c7a0', '#d9a074', '#a86f47', '#7a4a2c', '#f5d4b8'];
 
@@ -120,6 +121,11 @@ export class PiratesView {
       else if (p.swingT > 0) { v.armR.rotation.x = -2.4 + (1 - p.swingT / 0.3) * 2.2; v.armL.rotation.x = -sw * 0.8; }
       else if (p.defuseT > 0) { v.armR.rotation.x = -1.4 + Math.sin(t * 20) * 0.2; v.armL.rotation.x = -1.2; }
       else { v.armR.rotation.x = -1.3 - p.pitch * 0.8; v.armL.rotation.x = -sw * 0.8; }
+      // an emote plays over the normal pose (not while busy on a gun, flying or carrying something)
+      const et = performance.now() / 1000 - (p.emoteAt ?? -99), busy = p.keg || p.manning || p.inPC || p.flying || p.zip || p.zipping;
+      if (et < EMOTE_TIME && !busy) { poseEmote(v, p.emoteKind, et); for (const k in v.guns) v.guns[k].visible = false; }
+      else if (v.emoting) { v.body.rotation.x = 0; v.body.rotation.z = 0; v.armL.rotation.z = 0; v.armR.rotation.z = 0; }
+      v.emoting = et < EMOTE_TIME && !busy;
       const d = camPos.distanceTo(wp);
       if (d < 1.0) { v.g.visible = false; continue; }   // don't fill the screen with someone standing in your face
       // tags only over your own side: your crew, and your fleet in team games

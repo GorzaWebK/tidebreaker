@@ -56,9 +56,26 @@ export const SHOP = [
     { slot: 'skin', id: 'kraken', name: 'Kraken ink', price: 1600 },
     { slot: 'skin', id: 'gold', name: 'Solid gold', price: 3000 },
   ] },
+  { tab: 'trails', label: 'Trails', items: [
+    { slot: 'trail', id: 'none', name: 'No trail', price: 0 },
+    { slot: 'trail', id: 'spray', name: 'Sea spray', price: 400 },
+    { slot: 'trail', id: 'embers', name: 'Embers', price: 700 },
+    { slot: 'trail', id: 'ghost', name: 'Ghostly green', price: 1100 },
+    { slot: 'trail', id: 'gold', name: 'Gold dust', price: 1500 },
+    { slot: 'trail', id: 'ink', name: 'Kraken ink', price: 1800 },
+    { slot: 'trail', id: 'rainbow', name: 'Rainbow', price: 2500 },
+  ] },
+  { tab: 'emotes', label: 'Emotes', items: [
+    { slot: 'emote', id: 'wave', name: 'Wave', price: 0 },
+    { slot: 'emote', id: 'salute', name: 'Salute', price: 300 },
+    { slot: 'emote', id: 'point', name: 'Point and jeer', price: 400 },
+    { slot: 'emote', id: 'laugh', name: 'Belly laugh', price: 500 },
+    { slot: 'emote', id: 'jig', name: 'Hornpipe jig', price: 900 },
+    { slot: 'emote', id: 'bow', name: 'Sweeping bow', price: 1200 },
+  ] },
 ];
-export const SLOTS = ['hat', 'outfit', 'beard', 'patch', 'pet', 'skin'];
-export const DEFAULTS = { hat: 'tricorn', outfit: 'stripes', beard: 'none', patch: 'none', pet: 'none', skin: 'classic' };
+export const SLOTS = ['hat', 'outfit', 'beard', 'patch', 'pet', 'skin', 'trail', 'emote'];
+export const DEFAULTS = { hat: 'tricorn', outfit: 'stripes', beard: 'none', patch: 'none', pet: 'none', skin: 'classic', trail: 'none', emote: 'wave' };
 // hats were saved by plain id before the other sections existed; everything else is "slot:id"
 export const itemKey = it => it.slot === 'hat' ? it.id : `${it.slot}:${it.id}`;
 export const PRICES_FINAL = true;
