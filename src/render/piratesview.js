@@ -122,7 +122,8 @@ export class PiratesView {
       else { v.armR.rotation.x = -1.3 - p.pitch * 0.8; v.armL.rotation.x = -sw * 0.8; }
       const d = camPos.distanceTo(wp);
       if (d < 1.0) { v.g.visible = false; continue; }   // don't fill the screen with someone standing in your face
-      v.tag.visible = d < 50 && !!myHome && p.home === myHome;
+      // tags only over your own side: your crew, and your fleet in team games
+      v.tag.visible = d < 50 && !!myHome && (p.home === myHome || (myHome.team != null && p.home.team === myHome.team));
       const sc = THREE.MathUtils.clamp(d / 14, 0.7, 2.4);
       v.tag.scale.set(1.6 * sc, 0.4 * sc, 1);
     }

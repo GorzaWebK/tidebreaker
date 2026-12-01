@@ -54,7 +54,7 @@ function sharkFin() {
 export class Sharks {
   constructor(match, root) {
     this.list = [];
-    const R = C.LAYOUTS[match.n].radius, n = Math.max(2, match.n);
+    const R = match.layout.radius, n = Math.max(2, match.n);
     for (let i = 0; i < n; i++) {
       // circle in the gaps between ships, or just outside the ring
       const a = (i + 0.5) / n * Math.PI * 2 - Math.PI / 2, r = R * (i % 2 ? 0.55 : 1.45);

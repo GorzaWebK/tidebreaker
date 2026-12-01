@@ -101,18 +101,37 @@ function refreshHome() {
 }
 
 let setupMode = 'make';
-const setup = { ships: 2, difficulty: 'normal', vis: 'private', bots: 'on' };
+const setup = { ships: 2, difficulty: 'normal', vis: 'private', bots: 'on', mode: 'classic', teams: 'off' };
 function segs(id, key) {
   const el = $(id);
   const paint = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(setup[key])));
-  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setup[key] = key === 'ships' ? Number(b.dataset.v) : b.dataset.v; paint(); shipHint(); audio.click(); });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    setup[key] = key === 'ships' ? Number(b.dataset.v) : b.dataset.v;
+    // mega ships only come in 2 or 4
+    if (key === 'mode' && setup.mode === 'mega' && setup.ships === 6) setup.ships = 4;
+    if (key === 'ships' && setup.ships === 6 && setup.mode === 'mega') setup.mode = 'classic';
+    repaintSetup(); audio.click();
+  });
+  el.paint = paint;
   paint();
 }
-function shipHint() {
-  const L = C.LAYOUTS[setup.ships];
-  $('shipHint').textContent = `${setup.ships} ships in a ring, every ship for itself. ${L.crew} pirates and ${L.cannons} cannon${L.cannons > 1 ? 's' : ''} on each.`;
+function repaintSetup() { for (const id of ['shipSeg', 'diffSeg', 'visSeg', 'botsSeg', 'modeSeg', 'teamsSeg']) $(id).paint?.(); shipHint(); }
+// what the chosen mode and teams mean, in a line
+function modeLine(ships, mode, teams) {
+  const L = C.layoutFor(ships, mode), t = teams && ships >= 4;
+  const side = t ? `two fleets of ${ships / 2} ships` : 'every ship for itself';
+  const goal = mode === 'deathmatch' ? `First ${t ? 'fleet' : 'crew'} to ${Math.round(C.DM_TARGET[ships] * (t ? 1.5 : 1))} knockouts wins; ships can't sink.` : `Last ${t ? 'fleet' : 'ship'} afloat wins.`;
+  return `${ships} ${mode === 'mega' ? 'mega ' : ''}ships in a ring, ${side}. ${L.crew} pirates and ${L.cannons} cannon${L.cannons > 1 ? 's' : ''} on each. ${goal}`;
 }
-segs('shipSeg', 'ships'); segs('diffSeg', 'difficulty'); segs('visSeg', 'vis'); segs('botsSeg', 'bots'); shipHint();
+function shipHint() {
+  $('shipHint').textContent = modeLine(setup.ships, setup.mode, setup.teams === 'on');
+  $('teamsRow').classList.toggle('disabled', setup.ships === 2);
+  $('teamsSeg').querySelectorAll('button').forEach(b => { b.disabled = setup.ships === 2 && b.dataset.v === 'on'; });
+  if (setup.ships === 2 && setup.teams === 'on') { setup.teams = 'off'; $('teamsSeg').paint?.(); }
+  $('shipSeg').querySelector('[data-v="6"]').disabled = setup.mode === 'mega';
+}
+segs('shipSeg', 'ships'); segs('diffSeg', 'difficulty'); segs('visSeg', 'vis'); segs('botsSeg', 'bots'); segs('modeSeg', 'mode'); segs('teamsSeg', 'teams'); shipHint();
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
@@ -133,9 +152,9 @@ document.addEventListener('click', e => {
   else show(go);
 });
 $('startBtn').addEventListener('click', () => {
-  const noBots = setup.bots === 'off';
-  if (setupMode === 'make') hostOnline({ ships: setup.ships, difficulty: setup.difficulty, pub: setup.vis === 'public', noBots }, false);
-  else startGame({ ships: setup.ships, difficulty: setup.difficulty, noBots });
+  const noBots = setup.bots === 'off', mode = setup.mode, teams = setup.teams === 'on' && setup.ships >= 4;
+  if (setupMode === 'make') hostOnline({ ships: setup.ships, difficulty: setup.difficulty, pub: setup.vis === 'public', noBots, mode, teams }, false);
+  else startGame({ ships: setup.ships, difficulty: setup.difficulty, noBots, mode, teams });
 });
 $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') { audio.start(); joinOnline($('joinCode').value); } });
 
@@ -183,7 +202,7 @@ function hostStartMatch() {
   if (!net || net.role !== 'host') return;
   if (net.match) net.endMatch();
   const m = net.start();
-  startGame({ ships: net.opts.ships, difficulty: net.opts.difficulty, match: m, online: true });
+  startGame({ ships: net.opts.ships, difficulty: net.opts.difficulty, match: m, online: true, mode: m.mode, teams: m.teams });
 }
 
 async function joinOnline(raw) {
@@ -252,19 +271,23 @@ function renderLobby(st) {
   $('lobbyCode').textContent = st.code;
   $('hostOpts').classList.toggle('hidden', !isHost);
   $('lobbyStart').classList.toggle('hidden', !isHost);
-  const L = C.LAYOUTS[st.ships], colors = colorsFor();
+  const L = C.layoutFor(st.ships, st.mode), colors = colorsFor();
   $('lobbyHint').innerHTML = isHost
     ? `Give your friends the code. They type it into the box on the main menu. ${st.pub ? 'Anyone can find this game from <b>Set sail</b> too.' : 'Only people with the code can join.'} Bots fill any empty spots.`
     : `Waiting for the host to start. Click a ship to swap crews.`;
   if (st.bots === false) $('lobbyHint').innerHTML = $('lobbyHint').innerHTML.replace('Bots fill any empty spots.', 'Bots are off, so empty spots stay empty.');
   for (const [id, key] of [['lobbyShips', 'ships'], ['lobbyVis', 'vis']]) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', key === 'ships' ? Number(b.dataset.v) === st.ships : b.dataset.v === (st.pub ? 'public' : 'private')));
   $('lobbyBots').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (st.bots === false ? 'off' : 'on')));
+  $('lobbyMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (st.mode || 'classic')));
+  $('lobbyTeams').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === (st.teams ? 'on' : 'off')); b.disabled = st.ships === 2 && b.dataset.v === 'on'; });
+  $('lobbyShips').querySelector('[data-v="6"]').disabled = st.mode === 'mega';
+  $('lobbyHint').innerHTML += `<br>${modeLine(st.ships, st.mode || 'classic', !!st.teams)}`;
   $('lobbyShipsList').innerHTML = Array.from({ length: st.ships }, (_, s) => {
     const crew = st.players.filter(p => p.ship === s);
     const mine = crew.some(p => p.you || (isHost && p.host));
     const rows = crew.map(p => `<div class="who">${p.name.replace(/</g, '')}${p.host ? ' <span class="host">host</span>' : ''}</div>`).join('')
       + Array.from({ length: Math.max(0, L.crew - crew.length) }, () => `<div class="who bot">${st.bots === false ? 'empty' : 'bot'}</div>`).join('');
-    return `<button class="lship${mine ? ' mine' : ''}${crew.length >= L.crew ? ' full' : ''}" data-ship="${s}"><h4 style="color:${colors[s]}">${C.SHIP_NAMES[s]}</h4>${rows}${mine ? '' : crew.length < L.crew ? '<div class="join">Click to join this crew</div>' : ''}</button>`;
+    return `<button class="lship${mine ? ' mine' : ''}${crew.length >= L.crew ? ' full' : ''}" data-ship="${s}"><h4 style="color:${colors[s]}">${C.SHIP_NAMES[s]}${st.teams && st.ships >= 4 ? ` <small>${C.TEAM_NAMES[Math.floor(s / (st.ships / 2))]}</small>` : ''}</h4>${rows}${mine ? '' : crew.length < L.crew ? '<div class="join">Click to join this crew</div>' : ''}</button>`;
   }).join('');
 }
 $('lobbyShipsList').addEventListener('click', e => {
@@ -275,6 +298,8 @@ $('lobbyShipsList').addEventListener('click', e => {
 });
 $('lobbyShips').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setShips(Number(b.dataset.v)); } });
 $('lobbyBots').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setBots(b.dataset.v === 'on'); } });
+$('lobbyMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setMode(b.dataset.v); } });
+$('lobbyTeams').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled && net && net.role === 'host') { audio.click(); net.setTeams(b.dataset.v === 'on'); } });
 $('lobbyVis').addEventListener('click', e => { const b = e.target.closest('button'); if (b && net && net.role === 'host') { audio.click(); net.setPublic(b.dataset.v === 'public'); } });
 $('lobbyStart').addEventListener('click', () => { audio.click(); hostStartMatch(); });
 $('lobbyLeave').addEventListener('click', () => { audio.click(); leaveOnline(); show('home'); });
@@ -490,7 +515,7 @@ $('quit').addEventListener('click', () => endGame(false));
 $('again').addEventListener('click', () => {
   if (net && net.role === 'host') hostStartMatch();
   else if (net) { $('again').disabled = true; $('again').textContent = 'Waiting for the host…'; }
-  else startGame(game ? { ships: game.opts.ships, difficulty: game.opts.difficulty } : { ships: 2, difficulty: 'normal' });
+  else startGame(game ? { ships: game.opts.ships, difficulty: game.opts.difficulty, noBots: game.opts.noBots, mode: game.opts.mode, teams: game.opts.teams } : { ships: 2, difficulty: 'normal' });
 });
 $('toMenu').addEventListener('click', () => endGame(false));
 
@@ -512,8 +537,8 @@ async function startGame(opts) {
   if (game) { W.scene.remove(game.root); W.camera.remove(game.vm); game = null; }
   show('loading');
   $('tipText').innerHTML = TIPS[(Math.random() * TIPS.length) | 0];
-  const L = C.LAYOUTS[opts.ships];
-  $('loadInfo').innerHTML = opts.tutorial ? 'Tutorial &middot; take your time, nobody fires back' : `${opts.online ? `Online &middot; game <b>${net ? net.code : ''}</b>` : 'Practice'} &middot; <b>${opts.ships} ships</b><br>${L.crew} pirates per ship &middot; bots fill the gaps`;
+  const md = opts.match ? opts.match.mode : opts.mode || 'classic', tm = opts.match ? opts.match.teams : !!opts.teams;
+  $('loadInfo').innerHTML = opts.tutorial ? 'Tutorial &middot; take your time, nobody fires back' : `${opts.online ? `Online &middot; game <b>${net ? net.code : ''}</b>` : 'Practice'} &middot; <b>${C.MODE_NAMES[md] || 'Classic'}</b>${tm ? ' &middot; two fleets' : ''}<br>${modeLine(opts.ships, md, tm)}`;
   $('again').disabled = false; $('again').textContent = 'Play again';
   const step = async (pct) => {
     $('loadBar').style.width = pct + '%'; $('loadPct').textContent = pct + '%';
@@ -523,7 +548,7 @@ async function startGame(opts) {
   await step(5);
   dropMenuWorld();
   const spectate = P.has('spectate') || opts.spectate;
-  const match = opts.match || new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: myCos(), spectate, humanShip: 0, endless: !!opts.tutorial, noBots: !!opts.noBots && !opts.tutorial, countdown: opts.tutorial ? 0.5 : undefined, warmup: opts.tutorial || opts.noWarmup ? 0 : C.WARMUP });
+  const match = opts.match || new Match({ ships: opts.ships, difficulty: opts.difficulty, playerName: account.name, cosmetics: myCos(), spectate, humanShip: 0, endless: !!opts.tutorial, noBots: !!opts.noBots && !opts.tutorial, mode: opts.tutorial ? 'classic' : opts.mode, teams: !opts.tutorial && !!opts.teams, countdown: opts.tutorial ? 0.5 : undefined, warmup: opts.tutorial || opts.noWarmup ? 0 : C.WARMUP });
   await step(25);
   const root = new THREE.Group(); W.scene.add(root);
   const colors = colorsFor();
@@ -723,7 +748,7 @@ class Game {
         pos = V3().set(focus.cx + Math.cos(a) * 18, 11, focus.cz + Math.sin(a) * 18);
         look = V3().set(focus.cx, 2, focus.cz);
       } else {
-        const R = C.LAYOUTS[m.n].radius, a = this.spectateT * 0.08;
+        const R = m.layout.radius, a = this.spectateT * 0.08;
         pos = V3().set(Math.cos(a) * R * 1.7, R * 0.95, Math.sin(a) * R * 1.7);
         look = V3().set(0, 0, 0);
       }
@@ -909,7 +934,7 @@ class Game {
           if (p && e.by === p.id && e.ship >= 0 && e.ship !== p.home.id && e.broken.length) this.cannonHit(m.ships[e.ship], e.broken.length);
           break;
         case 'ammo': if (p && e.id === p.id) audio.click(); break;
-        case 'nightfall': this.addFeed('<b>Night falls: cannons reload twice as fast, and battered ships start to sink!</b>'); this.toast('Night falls! Cannons reload twice as fast, and battered ships start to sink'); audio.bell(1); break;
+        case 'nightfall': { const msg = m.mode === 'deathmatch' ? 'Night falls! Cannons reload twice as fast' : 'Night falls! Cannons reload twice as fast, and battered ships start to sink'; this.addFeed(`<b>${msg}</b>`); this.toast(msg); audio.bell(1); break; }
         case 'weather':
           if (e.kind === 'fog') this.toast('A thick fog is rolling in…');
           else if (e.kind === 'rain') this.toast('Rain! Here comes a squall.');
@@ -987,11 +1012,21 @@ class Game {
     const m = this.match, n = m.n, mini = n > 2, home = this.local ? this.local.home : null;
     const board = s => `<div class="board nail sb${mini ? ' mini' : ''}${home === s ? ' mine' : ''}" data-ship="${s.id}"><div class="row"><span>${s.name}${home === s && !mini ? '<span class="you">YOU</span>' : ''}</span><span class="pct"></span></div><div class="hb"><i style="background:${this.colors[s.id]}"></i><span class="mark"></span></div><div class="plats"></div></div>`;
     const half = n / 2;
-    $('shipTop').innerHTML = m.ships.slice(0, half).map(board).join('') + '<div class="board tclock"><div class="t" id="clock">10:00</div><small id="clockLbl">left</small></div>' + m.ships.slice(half).map(board).join('');
+    $('shipTop').innerHTML = m.ships.slice(0, half).map(board).join('') + '<div class="board tclock"><div class="t" id="clock">10:00</div><small id="clockLbl">left</small><small id="goalLbl" class="goal"></small></div>' + m.ships.slice(half).map(board).join('');
   }
 
   updateHud() {
     const m = this.match, p = this.local;
+    // under the clock: the fleets in team games, and the knockout race in deathmatch
+    const goal = $('goalLbl');
+    if (goal) {
+      let g = '';
+      if (m.mode === 'deathmatch') {
+        const sc = m.dmScores();
+        g = m.teams ? `${C.TEAM_NAMES[0]} ${sc.find(x => x.key === 0)?.ko || 0} : ${sc.find(x => x.key === 1)?.ko || 0} ${C.TEAM_NAMES[1]}<br>first to ${m.dmTarget()}` : `first to ${m.dmTarget()} knockouts`;
+      } else if (m.teams) g = `${C.TEAM_NAMES[0]} &#9664; &#9654; ${C.TEAM_NAMES[1]}`;
+      if (goal.innerHTML !== g) goal.innerHTML = g;
+    }
     // ship boards
     for (const el of document.querySelectorAll('.sb')) {
       const s = m.ships[Number(el.dataset.ship)];
@@ -1001,6 +1036,11 @@ class Game {
       const sink = m.sinkAt(), line = el.querySelector('.hb b') || el.querySelector('.hb').appendChild(document.createElement('b'));
       line.style.left = (sink * 100) + '%'; line.style.display = sink > C.OUT_AT + 0.005 && !s.out ? '' : 'none';
       const left = s.intactPlatforms().length;
+      if (m.mode === 'deathmatch') {
+        const ko = m.pirates.filter(q => q.home === s).reduce((a, q) => a + q.stats.knockouts, 0);
+        el.querySelector('.plats').innerHTML = `<span>${ko} knockout${ko === 1 ? '' : 's'}</span>`;
+        continue;
+      }
       el.querySelector('.plats').innerHTML = [0, 1, 2, 3].map(i => `<span class="plat${i < left ? '' : ' gone'}"></span>`).join('') + (m.n === 2 ? `<span style="margin-left:6px">${left} respawn${left === 1 ? '' : 's'} left</span>` : '');
     }
     const left = m.endless ? 0 : Math.max(0, C.MATCH_TIME - m.time);
@@ -1142,10 +1182,11 @@ class Game {
     this.resultsShown = true;
     const m = this.match, p = this.local;
     if (document.pointerLockElement) document.exitPointerLock();
-    const won = p && m.winner === p.home;
-    $('resTitle').textContent = !p ? (m.winner ? `${m.winner.name} wins!` : 'Nobody wins!') : won ? 'Victory!' : m.winner ? `${m.winner.name} wins` : 'Nobody wins';
+    const won = p && m.winner && m.friends(m.winner, p.home);
+    const wname = m.winner ? (m.teams ? `The ${C.TEAM_NAMES[m.winner.team]}` : m.winner.name) : '';
+    $('resTitle').textContent = !p ? (m.winner ? `${wname} win${m.teams ? '' : 's'}!` : 'Nobody wins!') : won ? 'Victory!' : m.winner ? `${wname} win${m.teams ? '' : 's'}` : 'Nobody wins';
     $('resTitle').className = won ? 'win' : p ? 'lose' : '';
-    $('resWhy').textContent = { last: 'Last ship afloat.', time: 'Time ran out: the healthiest ship wins.', none: 'Every ship went down.' }[m.why] || '';
+    $('resWhy').textContent = (m.mode === 'deathmatch' ? { kills: `First ${m.teams ? 'fleet' : 'crew'} to ${m.dmTarget()} knockouts.`, time: 'Time ran out: most knockouts wins.' } : m.teams ? { last: 'Last fleet afloat.', time: 'Time ran out: the fleet with the most ship left wins.' } : { last: 'Last ship afloat.', time: 'Time ran out: the healthiest ship wins.' })[m.why] || (m.why === 'none' ? 'Every ship went down.' : '');
     if (p) {
       const st = p.stats, R = C.REWARDS;
       const parts = [['for playing', R.played], ['for winning', won ? R.win : 0], [`${st.knockouts} knockouts`, st.knockouts * R.knockout], [`${st.blocks} blocks smashed`, Math.floor(st.blocks / R.blockPer)], [`${st.planks} planks`, st.planks * R.plank], [`${st.kegs} keg${st.kegs === 1 ? '' : 's'} blown`, st.kegs * R.keg]].filter(x => x[1] > 0);
@@ -1171,7 +1212,7 @@ class Game {
     } else { $('resCoins').innerHTML = ''; $('resExtra').innerHTML = ''; }
     $('resTable').innerHTML = m.ships.map(s => {
       const crew = m.pirates.filter(q => q.home === s);
-      return `<div><h4 style="color:${this.colors[s.id]}">${s.name}${m.winner === s ? ' (winner)' : ''}</h4><table><tr><th>Pirate</th><th>KOs</th><th>Hits</th><th>Planks</th><th>Kegs</th></tr>${crew.map(q => `<tr class="${q.isLocal ? 'you-row' : ''}"><td>${q.name}</td><td>${q.stats.knockouts}</td><td>${q.stats.hits}</td><td>${q.stats.planks}</td><td>${q.stats.kegs}</td></tr>`).join('')}</table></div>`;
+      return `<div><h4 style="color:${this.colors[s.id]}">${s.name}${m.teams ? ` <small>${C.TEAM_NAMES[s.team]}</small>` : ''}${m.winner && m.friends(m.winner, s) ? ' (winner)' : ''}</h4><table><tr><th>Pirate</th><th>KOs</th><th>Hits</th><th>Planks</th><th>Kegs</th></tr>${crew.map(q => `<tr class="${q.isLocal ? 'you-row' : ''}"><td>${q.name}</td><td>${q.stats.knockouts}</td><td>${q.stats.hits}</td><td>${q.stats.planks}</td><td>${q.stats.kegs}</td></tr>`).join('')}</table></div>`;
     }).join('');
     show('results');
   }

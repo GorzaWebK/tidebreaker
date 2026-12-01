@@ -283,3 +283,6 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; margin-right: 3px;
 /* cannon ammo picker in the prompt */
 .ammo { opacity: 0.55; margin: 0 4px; }
 .ammo.on { opacity: 1; color: #ffd27a; }
+.seg button:disabled { opacity: 0.35; cursor: not-allowed; }
+.opt.disabled > span { opacity: 0.5; }
+.tclock .goal { display: block; font-size: 10px; line-height: 1.2; opacity: 0.85; margin-top: 2px; white-space: nowrap; }

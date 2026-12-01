@@ -14,9 +14,23 @@ export const LAYOUTS = {
   6: { crew: 2, cannons: 2, nx: 30, nz: 12, radius: 24, dmg: 11, reload: 4.5, blast: 3.1 },
 };
 
+// Mega ships mode: bigger ships with more cannons and crew (2 or 4 ships only)
+export const MEGA = {
+  2: { crew: 8, cannons: 6, nx: 64, nz: 22, radius: 21, dmg: 6.5, reload: 7 },
+  4: { crew: 4, cannons: 4, nx: 50, nz: 20, radius: 27, dmg: 10, reload: 5.5, blast: 2.6 },
+};
+// game modes. classic: last ship afloat. deathmatch: first crew to the knockout target; ships can't sink and
+// respawn platforms can't be smashed. mega: classic with mega ships
+export const MODES = ['classic', 'deathmatch', 'mega'];
+export const MODE_NAMES = { classic: 'Classic', deathmatch: 'Deathmatch', mega: 'Mega ships' };
+export const DM_TARGET = { 2: 35, 4: 22, 6: 18 };     // knockouts a crew needs (a fleet needs half as many again)
+export function layoutFor(ships, mode) { return (mode === 'mega' && MEGA[ships]) || LAYOUTS[ships]; }
+
 export const SHIP_COLORS = ['#2f6fe0', '#d8382f', '#2fae4e', '#e6b422', '#8f4fd8', '#ee7a1c'];
 export const SHIP_COLORS_CB = ['#2f6fe0', '#f08a1c', '#f2f2f2', '#e6b422', '#8f4fd8', '#1fb5c7'];
 export const SHIP_NAMES = ['Blue', 'Red', 'Green', 'Gold', 'Purple', 'Orange'];
+// team games (4 or 6 ships): the ring is split in half, neighbours sail together
+export const TEAM_NAMES = ['Sea Dogs', 'Storm Crows'];
 
 // ---- cannons ----
 export const CANNON_SPEED = 34;

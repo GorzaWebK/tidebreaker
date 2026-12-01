@@ -93,7 +93,7 @@ export class HostSession {
     };
   }
 
-  crewSize() { return C.LAYOUTS[this.opts.ships].crew; }
+  crewSize() { return C.layoutFor(this.opts.ships, this.opts.mode).crew; }
   humansOn(ship) { return this.players.filter(p => p.ship === ship).length; }
   quietestShip() {
     let best = 0;
@@ -107,6 +107,8 @@ export class HostSession {
   setShips(n) {
     if (this.match || ![2, 4, 6].includes(n)) return;
     this.opts.ships = n;
+    if (n === 6 && this.opts.mode === 'mega') this.opts.mode = 'classic';
+    if (n === 2) this.opts.teams = false;
     // squeeze everyone onto ships that still exist and still have room
     for (const pl of this.players) pl.ship = -1;
     for (const pl of this.players) pl.ship = this.quietestShip();
@@ -114,9 +116,19 @@ export class HostSession {
   }
   setPublic(pub) { this.opts.pub = pub; if (pub) this.list(); else rooms.setRoom(null); this.sendLobby(); }
   setBots(on) { if (this.match) return; this.opts.noBots = !on; this.sendLobby(); }
+  setMode(mode) {
+    if (this.match || !C.MODES.includes(mode)) return;
+    this.opts.mode = mode;
+    if (mode === 'mega' && this.opts.ships === 6) { this.setShips(4); return; }
+    // mega ships carry more crew: re-seat so nobody is past the end of a crew
+    for (const pl of this.players) pl.ship = -1;
+    for (const pl of this.players) pl.ship = this.quietestShip();
+    this.sendLobby();
+  }
+  setTeams(on) { if (this.match) return; this.opts.teams = !!on && this.opts.ships >= 4; this.sendLobby(); }
 
   lobbyState(forId) {
-    return { t: 'lobby', code: this.code, ships: this.opts.ships, diff: this.opts.difficulty, pub: !!this.opts.pub, bots: !this.opts.noBots, playing: !!this.match, players: this.players.map(p => ({ id: p.id, name: p.name, ship: p.ship, host: !!p.host, you: p.id === forId })) };
+    return { t: 'lobby', code: this.code, ships: this.opts.ships, diff: this.opts.difficulty, pub: !!this.opts.pub, bots: !this.opts.noBots, mode: this.opts.mode || 'classic', teams: !!this.opts.teams, playing: !!this.match, players: this.players.map(p => ({ id: p.id, name: p.name, ship: p.ship, host: !!p.host, you: p.id === forId })) };
   }
   sendLobby() {
     for (const pl of this.players) if (pl.conn) pl.conn.send(this.lobbyState(pl.id));
@@ -140,7 +152,7 @@ export class HostSession {
     // anyone who didn't fit (shouldn't happen) takes the first bot seat going
     for (const h of this.players) if (!seat.has(h)) { const id = roster.findIndex(r => r.bot); if (id >= 0) { roster[id] = { name: h.name, bot: false, primary: 'musket', cos: h.cos }; seat.set(h, id); } }
     this.roster = roster;
-    const m = new Match({ ships: n, difficulty: this.opts.difficulty, warmup: C.WARMUP, noBots: !!this.opts.noBots, roster: roster.map((r, id) => ({ ...r, local: seat.get(this.players[0]) === id })) });
+    const m = new Match({ ships: n, difficulty: this.opts.difficulty, warmup: C.WARMUP, noBots: !!this.opts.noBots, mode: this.opts.mode, teams: !!this.opts.teams, roster: roster.map((r, id) => ({ ...r, local: seat.get(this.players[0]) === id })) });
     for (const [pl, id] of seat) {
       pl.pirate = m.pirates[id];
       if (pl.conn) { pl.pirate.remote = pl.id; pl.pirate.isBot = false; pl.pend = { u: 0, pl: 0 }; pl.last = null; }
@@ -148,7 +160,7 @@ export class HostSession {
     this.match = m; this.tick = 0; this.events = [];
     this.cache = new SnapCache(m);
     const snap = encodeSnap(m, this.cache, true);
-    for (const pl of this.players) if (pl.conn) pl.conn.send({ t: 'start', ships: n, diff: this.opts.difficulty, code: this.code, roster, you: pl.pirate.id, snap });
+    for (const pl of this.players) if (pl.conn) pl.conn.send({ t: 'start', ships: n, diff: this.opts.difficulty, mode: m.mode, teams: m.teams, code: this.code, roster, you: pl.pirate.id, snap });
     this.list();
     return m;
   }
@@ -169,7 +181,7 @@ export class HostSession {
     if (p.absent) m.fillSeat(p);
     pl.pirate = p; pl.ship = p.home.id; pl.pend = { u: 0, pl: 0 }; pl.last = null;
     this.roster[p.id] = { name: pl.name, bot: false, primary: p.primary, cos: pl.cos };
-    pl.conn.send({ t: 'start', ships: this.opts.ships, diff: this.opts.difficulty, code: this.code, roster: this.roster, you: p.id, snap: encodeSnap(m, this.cache, true), late: true });
+    pl.conn.send({ t: 'start', ships: this.opts.ships, diff: this.opts.difficulty, mode: m.mode, teams: m.teams, code: this.code, roster: this.roster, you: p.id, snap: encodeSnap(m, this.cache, true), late: true });
     this.broadcast({ t: 'roster', id: p.id, name: p.name, cos: p.cosmetics, bot: false });
     if (this.hooks.onRoster) this.hooks.onRoster(p.id);
   }
@@ -248,7 +260,7 @@ export class ClientSession {
     else if (msg.t === 'start') {
       this.snaps = [];
       const roster = (msg.roster || []).map((r, id) => ({ name: cleanName(r.name), bot: !!r.bot, primary: r.primary === 'blunderbuss' ? 'blunderbuss' : 'musket', cos: r.cos ? cleanCos(r.cos) : null, local: id === msg.you }));
-      const m = new Match({ ships: [2, 4, 6].includes(msg.ships) ? msg.ships : 2, difficulty: msg.diff, roster });
+      const m = new Match({ ships: [2, 4, 6].includes(msg.ships) ? msg.ships : 2, difficulty: msg.diff, mode: msg.mode, teams: !!msg.teams, roster });
       this.match = m; this.you = msg.you; this.sendT = 0; this.inSeq = { u: 0, pl: 0 }; this.wasUse = false; this.wasPlace = false;
       applySnap(m, msg.snap, msg.you);
       for (const s of m.ships) s.updateTransform(m.t);

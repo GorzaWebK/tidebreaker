@@ -207,7 +207,7 @@ export class BotDirector {
     for (const p of rest) {
       if (!raidSent && kegReady && pcReady && m.time > 25 && Math.random() < diff.raid * 0.5) {
         raidSent = true;
-        const targets = m.ships.filter(x => x !== s && !x.out);
+        const targets = m.ships.filter(x => !m.friends(x, s) && !x.out);
         p.brain.raidShip = targets.sort((a, b) => b.health - a.health)[0] || null;
         if (p.brain.raidShip) { p.brain.assault = false; p.brain.set('raid'); continue; }
       }
@@ -215,7 +215,7 @@ export class BotDirector {
       if (p.brain.role === 'raid' && (kegReady || p.brain.assault)) continue;
       // no cannons left to man and nothing to patch: fly across and fight on their deck instead of standing about
       if (!guns.length && pcReady && !assaultSent && m.time > 15) {
-        const targets = m.ships.filter(x => x !== s && !x.out);
+        const targets = m.ships.filter(x => !m.friends(x, s) && !x.out);
         p.brain.raidShip = targets.sort((a, b) => a.health - b.health)[0] || null;
         if (p.brain.raidShip) { assaultSent = true; p.brain.assault = true; p.brain.set('raid'); continue; }
       }
@@ -305,7 +305,7 @@ export class BotDirector {
     const pivotW = s.toWorld(c.pivot);
     const fw = s.dirToWorld(V().set(0, 0, 1));
     // pick a ship we can actually swing round to: prefer the weakest one in front of us
-    const options = m.ships.filter(x => x !== s && !x.out).map(x => {
+    const options = m.ships.filter(x => !m.friends(x, s) && !x.out).map(x => {
       const to = V().set(x.cx - pivotW.x, 0, x.cz - pivotW.z);
       const ang = Math.acos(THREE.MathUtils.clamp(to.clone().normalize().dot(V().set(fw.x, 0, fw.z).normalize()), -1, 1));
       return { x, ang, d: to.length() };
@@ -314,7 +314,7 @@ export class BotDirector {
     const enemy = options[Math.random() < 0.75 ? 0 : (Math.random() * options.length) | 0].x;
     let target = null, ammo = 'round';
     const r = Math.random();
-    const crewOnDeck = m.pirates.filter(q => q.alive && q.ship === enemy && q.home !== p.home && q.pos.y > DECK_J * CELL);
+    const crewOnDeck = m.pirates.filter(q => q.alive && q.ship === enemy && !m.friends(q, p) && q.pos.y > DECK_J * CELL);
     const gearUp = enemy.gear.filter(gg => !gg.broken && gg.kind !== 'mast' && gg.pos.y > DECK_J * CELL);
     if (r < 0.2 && crewOnDeck.length) {
       const q = crewOnDeck[(Math.random() * crewOnDeck.length) | 0];
@@ -604,7 +604,7 @@ export class BotDirector {
       const eye = m.eyeWorld(p);
       let best = null, bd = range;
       for (const q of m.pirates) {
-        if (!q.alive || q.home === p.home || q.flying) continue;
+        if (!q.alive || m.friends(q, p) || q.flying) continue;
         const qw = q.ship.toWorld(V().set(q.pos.x, q.pos.y + 1.2, q.pos.z));
         const d = qw.distanceTo(eye);
         if (d > bd) continue;

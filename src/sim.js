@@ -161,10 +161,15 @@ export class Pirate {
 export class Match {
   constructor(opts = {}) {
     this.n = opts.ships || 2;
-    this.layout = C.LAYOUTS[this.n];
+    this.mode = C.MODES.includes(opts.mode) ? opts.mode : 'classic';
+    if (this.mode === 'mega' && !C.MEGA[this.n]) this.mode = 'classic';
+    this.layout = C.layoutFor(this.n, this.mode);
     this.difficulty = opts.difficulty || 'normal';
     this.ships = [];
     for (let s = 0; s < this.n; s++) this.ships.push(new Ship(this, s, this.n, this.layout));
+    // team games: two fleets, each half of the ring (2v2 with 4 ships, 3v3 with 6)
+    this.teams = !!opts.teams && this.n >= 4;
+    for (const s of this.ships) s.team = this.teams ? Math.floor(s.id / (this.n / 2)) : null;
     this.pirates = [];
     this.balls = []; this.bombs = []; this.debris = []; this.events = [];
     this.t = 0; this.time = 0;
@@ -228,8 +233,7 @@ export class Match {
       this.time += dt;
       this.updateWeather(dt);
       if (!this.endless && this.time >= C.MATCH_TIME) {
-        const left = this.aliveShips().sort((a, b) => b.health - a.health);
-        this.finish(left[0] || null, 'time');
+        this.finish(this.leader(), 'time');
       }
     } else this.overT += dt;
 
@@ -326,6 +330,12 @@ export class Match {
       const left = crew.filter(p => !p.out);
       if (crew.length > 1 && left.length === 1) { s.lastCalled = true; this.emit({ type: 'lastPirate', id: left[0].id, ship: s.id }); }
     }
+    if (this.mode === 'deathmatch') {
+      const target = this.dmTarget(), sc = this.dmScores();
+      const best = sc.sort((a, b) => b.ko - a.ko)[0];
+      if (best && best.ko >= target) this.finish(best.ship, 'kills');
+      return;
+    }
     for (const s of this.ships) {
       if (s.out) continue;
       // empty seats (bots off) don't count: a ship nobody sails can only be wrecked
@@ -333,7 +343,38 @@ export class Match {
       if (crew.length && crew.every(p => p.out)) this.knockOutShip(s, 'crew');
     }
     const left = this.aliveShips();
+    if (this.teams) {
+      // last fleet afloat: its healthiest ship stands for the team
+      const fleets = new Set(left.map(s => s.team));
+      if (fleets.size <= 1) this.finish(left.sort((a, b) => b.health - a.health)[0] || null, left.length ? 'last' : 'none');
+      return;
+    }
     if (left.length <= 1) this.finish(left[0] || null, left.length ? 'last' : 'none');
+  }
+
+  // deathmatch: knockouts a crew (or fleet) needs, and everyone's score. Each entry stands for one crew,
+  // or in team games one fleet (its first ship)
+  dmTarget() { return Math.round(C.DM_TARGET[this.n] * (this.teams ? 1.5 : 1)); }
+  dmScores() {
+    const out = [];
+    for (const s of this.ships) {
+      const ko = this.pirates.filter(p => p.home === s).reduce((a, p) => a + p.stats.knockouts, 0);
+      const key = this.teams ? s.team : s.id;
+      let e = out.find(x => x.key === key);
+      if (!e) out.push(e = { key, ship: s, ko: 0 });
+      e.ko += ko;
+    }
+    return out;
+  }
+
+  // when time runs out: the healthiest ship, or in team games the fleet with the most ship left between them
+  leader() {
+    if (this.mode === 'deathmatch') return this.dmScores().sort((a, b) => b.ko - a.ko)[0]?.ship || null;
+    const left = this.aliveShips().sort((a, b) => b.health - a.health);
+    if (!this.teams) return left[0] || null;
+    const sum = t => left.filter(s => s.team === t).reduce((a, s) => a + s.health, 0);
+    const best = sum(0) >= sum(1) ? 0 : 1;
+    return left.find(s => s.team === best) || null;
   }
 
   knockOutShip(s, why) {
@@ -359,7 +400,7 @@ export class Match {
     if (s.healthT <= 0) {
       s.healthT = 0.25;
       s.updateHealth();
-      if (!s.out && this.state === 'play' && s.health <= this.sinkAt()) this.knockOutShip(s, 'wrecked');
+      if (!s.out && this.state === 'play' && this.mode !== 'deathmatch' && s.health <= this.sinkAt()) this.knockOutShip(s, 'wrecked');
     }
     if (s.out) {
       s.outT += dt;
@@ -382,6 +423,8 @@ export class Match {
 
   breakGear(g, by) {
     if (g.broken) return;
+    // deathmatch: respawn platforms can't be smashed, so nobody is ever out for good
+    if (g.kind === 'platform' && this.mode === 'deathmatch') { g.hp = g.maxHp; return; }
     g.broken = true; g.hp = 0;
     const s = g.ship;
     if (g.kind === 'cannon' && g.manner) { g.manner.manning = null; g.manner = null; }
@@ -1026,7 +1069,8 @@ export class Match {
   fireCannon(p, c) {
     if (c.reload > 0 || c.broken) return;
     // once night falls the gun crews go all out: cannons reload twice as fast, so the match finds a winner
-    c.reload = this.layout.reload * (this.time >= C.NIGHT_AT ? 0.5 : 1); c.recoil = 1;
+    // 3v3: three ships' guns on one target sink it fast, so team games with 6 ships reload slower
+    c.reload = this.layout.reload * (this.time >= C.NIGHT_AT ? 0.5 : 1) * (this.teams && this.n === 6 ? 1.6 : 1); c.recoil = 1;
     const s = c.ship;
     const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
     const m = s.toWorld(V().copy(dl).multiplyScalar(1.35).add(c.pivot));
