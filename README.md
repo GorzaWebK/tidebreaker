@@ -8,7 +8,7 @@ Part of Brain Break Lab. Computer only (keyboard and mouse).
 
 ## Play
 
-- **WASD** walk, **mouse** look, **left click** shoot / fire / launch, **Space** jump, hold **Shift** to sprint, hold **C** to crouch
+- **WASD** walk, **mouse** look, **left click** shoot / fire / launch, **Space** jump, hold **Shift** to sprint, hold **C** to crouch, hold **V** for quick chat
 - **E** use things: cannons, plank barrels, weapon rack, crow's nest, pick up or drop the keg
 - **F** light the keg you're carrying, or hold next to a lit keg (standing still) to defuse it
 - **Right click** (hold): aim down the sights. The musket has a scope

@@ -211,6 +211,8 @@ export class Match {
   // ======================= main loop =======================
   update(dt) {
     this.events.length = 0;
+    // chat lines said between ticks go out with this one
+    if (this.saidQueue && this.saidQueue.length) { for (const e of this.saidQueue) this.emit(e); this.saidQueue.length = 0; }
     this.t += dt;
     for (const s of this.ships) s.updateTransform(this.t);
     if (this.state === 'warmup') {
@@ -856,6 +858,13 @@ export class Match {
       }
     }
     return { point: V().copy(o).addScaledVector(d, best), pirate, block };
+  }
+
+  // quick chat: one of the ready-made lines, at most one every 1.5 s each
+  say(p, n) {
+    if (!p || !(n >= 0 && n < C.CHAT.length) || this.t - (p.saidT ?? -9) < 1.5) return;
+    p.saidT = this.t;
+    (this.saidQueue ||= []).push({ type: 'chat', id: p.id, n });
   }
 
   // ======================= cutlass =======================

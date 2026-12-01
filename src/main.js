@@ -444,10 +444,11 @@ addEventListener('keydown', e => {
   if (game.canWatch() && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) game.cycleWatch(e.code === 'ArrowRight' ? 1 : -1);
   if (game.canWatch() && e.code === 'Space') { game.watch = -1; e.preventDefault(); }
   if (e.code === 'Digit4') game.local && (game.local.input.slot = 4);
+  if (e.code === 'KeyV' && !e.repeat && game.local && game.local.alive) game.openChat();
   if (e.code === 'KeyM') { audio.muted = !audio.muted; audio.applyVolume(); }
   if (e.code === 'Escape' && current === 'pause') resume();
 });
-addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Tab') $('board').classList.add('hidden'); });
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Tab') $('board').classList.add('hidden'); if (e.code === 'KeyV' && game) game.closeChat(true); });
 addEventListener('mousedown', e => { if (!game || !locked) return; if (e.button === 0) mouseDown = true; if (e.button === 2) rightDown = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
 // let go of everything when the window loses focus, so nobody keeps walking or firing while tabbed away
@@ -457,6 +458,7 @@ addEventListener('wheel', e => { if (game && game.local && locked) { const n = C
 addEventListener('mousemove', e => {
   if (!game || !locked || !game.local) return;
   const p = game.local;
+  if (game.chat) { game.chatMove(e.movementX, e.movementY); return; }   // the chat wheel takes the mouse while it's open
   const zoomK = p.input.aim ? (C.GUNS[p.gun()].zoom / settings.fov) : 1;
   const k = 0.0022 * settings.sens * (p.manning || p.inPC ? 0.55 : 1) * zoomK;
   p.input.dyaw -= e.movementX * k;
@@ -877,6 +879,14 @@ class Game {
           if (this.canWatch()) { this.watch = q.id; this.watchPos = null; }
           break;
         }
+        case 'chat': {
+          const q = m.pirates[e.id];
+          if (!q) break;
+          this.addFeed(`<span style="color:${this.colors[q.home.id]}">${q.name}:</span> ${C.CHAT[e.n]}`);
+          audio.click();
+          q.saidLine = C.CHAT[e.n]; q.saidUntil = m.t + 3;
+          break;
+        }
         case 'weather':
           if (e.kind === 'fog') this.toast('A thick fog is rolling in…');
           else if (e.kind === 'rain') this.toast('Rain! Here comes a squall.');
@@ -899,6 +909,33 @@ class Game {
     const tip = v && v.guns[e.gun] && v.guns[e.gun].userData.tip;
     if (tip && v.g.visible) { v.g.updateMatrixWorld(); return tip.getWorldPosition(out); }
     return out.copy(e.from).addScaledVector(e.dir, 0.9).add(new THREE.Vector3(0, -0.15, 0));
+  }
+
+  // ---------- quick chat wheel: hold V, move the mouse towards a line, let go ----------
+  openChat() {
+    this.chat = { x: 0, y: 0, pick: -1 };
+    const n = C.CHAT.length;
+    $('chatWheel').innerHTML = C.CHAT.map((line, i) => {
+      const a = i / n * Math.PI * 2 - Math.PI / 2;
+      return `<div class="cw" style="left:${50 + Math.cos(a) * 38}%;top:${50 + Math.sin(a) * 38}%">${line}</div>`;
+    }).join('') + '<div class="cwHint">Move the mouse to pick, let go of <kbd>V</kbd> to say it</div>';
+    $('chatWheel').classList.remove('hidden');
+  }
+  chatMove(dx, dy) {
+    const c = this.chat; c.x += dx; c.y += dy;
+    const d = Math.hypot(c.x, c.y);
+    if (d > 160) { c.x *= 160 / d; c.y *= 160 / d; }
+    const n = C.CHAT.length;
+    c.pick = d < 30 ? -1 : ((Math.round((Math.atan2(c.y, c.x) + Math.PI / 2) / (Math.PI * 2) * n) % n) + n) % n;
+    $('chatWheel').querySelectorAll('.cw').forEach((el, i) => el.classList.toggle('on', i === c.pick));
+  }
+  closeChat(send) {
+    if (!this.chat) return;
+    const n = this.chat.pick;
+    this.chat = null; $('chatWheel').classList.add('hidden');
+    if (!send || n < 0 || !this.local) return;
+    if (this.net && this.net.role === 'client') this.net.say(n);
+    else this.match.say(this.local, n);
   }
 
   addFeed(html) {

@@ -46,6 +46,8 @@ export const KEG_PUSH_RADIUS = 7;
 // ---- pirates ----
 export const PIRATE_R = 0.3, PIRATE_H = 1.7, EYE = 1.55;
 export const WALK = 4.4, JUMP = 5.6, GRAVITY = 18;
+// quick chat: ready-made lines only (no typing), so it's safe for everyone
+export const CHAT = ['Keg incoming!', 'Need planks!', 'Help!', 'On my way!', 'Boarders on deck!', 'Man the cannons!', 'Nice shot!', 'Thanks!'];
 export const WARMUP = 20;
 // weather: mostly sunny; now and then fog or rain rolls in for a spell, then clears.
 // Night falls if a match goes past NIGHT_AT seconds.
