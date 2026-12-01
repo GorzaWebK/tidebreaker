@@ -38,7 +38,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   console.log('host own pos', await host.evaluate(() => __tb.game.local.pos.toArray().map(v => +v.toFixed(2))));
   console.log('guest sees host at', await guest.evaluate(id => __tb.game.match.pirates[id].pos.toArray().map(v => +v.toFixed(2)), hid));
   console.log('ships hp host/guest', await host.evaluate(() => __tb.game.match.ships.map(s => s.grid.hpSum()).join('/')), await guest.evaluate(() => __tb.game.match.ships.map(s => s.grid.hpSum()).join('/')));
-  await host.evaluate(() => { __tb.game.match.countdown = 0; });
+  await host.evaluate(() => { const m = __tb.game.match; if (m.state === 'warmup') m.endWarmup(); m.countdown = 0; });
   await sleep(1500);
   // guest fires its gun
   const shots0 = await host.evaluate(id => __tb.game.match.pirates[id].stats.shots, gid);
