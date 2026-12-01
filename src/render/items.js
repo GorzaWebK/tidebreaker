@@ -141,6 +141,46 @@ export function flintlock() {
   return g;
 }
 
+// ---------- cutlass ----------
+// held like the guns (pointing down -z): a curved blade, brass hand guard, wrapped grip
+export function cutlass() {
+  const g = new THREE.Group();
+  const STEEL = 0xc9ccd2;
+  part(g, box(0.035, 0.03, 0.16), 0x3b2412, 0, 0, 0.12);                       // grip
+  part(g, new THREE.SphereGeometry(0.03, 6, 5), BRASS, 0, 0, 0.21);             // pommel
+  part(g, new THREE.TorusGeometry(0.06, 0.01, 4, 10, Math.PI), BRASS, 0, -0.03, 0.08, 0, Math.PI / 2, Math.PI / 2);   // knuckle guard
+  part(g, box(0.1, 0.02, 0.025), BRASS, 0, 0, 0.03);                            // cross guard
+  // blade in three straight pieces, each tipped a little more, so it reads as curved
+  part(g, box(0.012, 0.055, 0.26), STEEL, 0, 0.005, -0.12);
+  part(g, box(0.012, 0.05, 0.22), STEEL, 0, 0.018, -0.36, 0.12);
+  part(g, box(0.012, 0.04, 0.16), STEEL, 0, 0.055, -0.545, 0.3);
+  tip(g, 0, 0.08, -0.62);
+  return g;
+}
+
+// ---------- grappling hook launcher and the hook itself ----------
+export function hookClaw() {
+  const g = new THREE.Group();
+  part(g, cyl(0.02, 0.02, 0.22, 6), IRON, 0, 0, 0, Math.PI / 2);
+  for (let n = 0; n < 3; n++) {
+    const a = n * Math.PI * 2 / 3, arm = new THREE.Group(); arm.rotation.z = a; g.add(arm);
+    part(arm, box(0.016, 0.1, 0.016), IRON, 0, 0.05, -0.1, 0.5);
+    part(arm, box(0.016, 0.016, 0.06), IRON, 0, 0.095, -0.07);
+  }
+  return g;
+}
+export function hookGun() {
+  const g = new THREE.Group();
+  part(g, box(0.06, 0.18, 0.08), 0x6b3f1f, 0, -0.07, 0.12, -0.4);             // grip
+  part(g, box(0.07, 0.07, 0.36), 0x6b3f1f, 0, 0.02, -0.04);                    // body
+  part(g, cyl(0.035, 0.035, 0.3, 10), IRON, 0, 0.06, -0.14, Math.PI / 2);      // tube
+  part(g, cyl(0.05, 0.05, 0.08, 10), WOOD_DARK, 0, 0.0, 0.08, 0, 0, Math.PI / 2);   // rope drum
+  const claw = hookClaw(); claw.position.set(0, 0.06, -0.33); claw.scale.setScalar(0.8); g.add(claw);
+  g.userData.claw = claw;
+  tip(g, 0, 0.06, -0.4);
+  return g;
+}
+
 // ---------- weapon rack ----------
 export function weaponRack() {
   const g = new THREE.Group();

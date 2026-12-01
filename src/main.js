@@ -9,6 +9,7 @@ import { ShipView } from './render/shipview.js';
 import { PiratesView, KegsView, buildPirate } from './render/piratesview.js';
 import { makePet, applyGunSkin } from './render/cosmetics.js';
 import { Fx } from './render/fx.js';
+import { RopesView } from './render/ropes.js';
 import * as I from './render/items.js';
 import { makeHat } from './render/hats.js';
 import { Audio } from './audio.js';
@@ -438,6 +439,8 @@ addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); $('board').classList.remove('hidden'); game.drawBoard(); }
   if (e.code === 'Digit1') game.local && (game.local.input.slot = 1);
   if (e.code === 'Digit2') game.local && (game.local.input.slot = 2);
+  if (e.code === 'Digit3') game.local && (game.local.input.slot = 3);
+  if (e.code === 'Digit4') game.local && (game.local.input.slot = 4);
   if (e.code === 'KeyM') { audio.muted = !audio.muted; audio.applyVolume(); }
   if (e.code === 'Escape' && current === 'pause') resume();
 });
@@ -447,7 +450,7 @@ addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.
 // let go of everything when the window loses focus, so nobody keeps walking or firing while tabbed away
 addEventListener('blur', () => { keys.clear(); mouseDown = false; rightDown = false; });
 addEventListener('contextmenu', e => { if (game) e.preventDefault(); });
-addEventListener('wheel', e => { if (game && game.local && locked) game.local.input.slot = game.local.slot === 'primary' ? 2 : 1; });
+addEventListener('wheel', e => { if (game && game.local && locked) { const n = C.SLOTS.length, i = C.SLOTS.indexOf(game.local.slot); game.local.input.slot = ((i + (e.deltaY > 0 ? 1 : -1) + n) % n) + 1; } });
 addEventListener('mousemove', e => {
   if (!game || !locked || !game.local) return;
   const p = game.local;
@@ -534,15 +537,16 @@ class Game {
   constructor(match, opts, v) {
     this.match = match; this.opts = opts; Object.assign(this, v);
     this.bots = new BotDirector(match);
+    this.ropes = new RopesView(match, this.root);
     this.local = match.pirates.find(p => p.isLocal) || null;
     this.paused = false; this.acc = 0; this.shake = 0; this.feed = []; this.hudT = 0; this.resultsShown = false;
     this.noLock = !this.local;
     this.spectateT = 0;
     // first-person hands
     this.vm = new THREE.Group(); W.camera.add(this.vm);
-    this.vmGuns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
+    this.vmGuns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock(), cutlass: I.cutlass(), hook: I.hookGun() };
     for (const k in this.vmGuns) { const g = this.vmGuns[k]; g.position.set(0.24, -0.25, -0.55); g.scale.setScalar(0.75); g.visible = false; this.vm.add(g); }
-    this.vmGuns.flintlock.scale.setScalar(0.85);
+    this.vmGuns.flintlock.scale.setScalar(0.85); this.vmGuns.hook.scale.setScalar(0.9);
     if (this.local) for (const k in this.vmGuns) applyGunSkin(this.vmGuns[k], (this.local.cosmetics || {}).skin);
     this.vmKeg = I.powderKeg(); this.vmKeg.position.set(0, -0.85, -0.8); this.vmKeg.scale.setScalar(0.8); this.vmKeg.visible = false; this.vm.add(this.vmKeg);
     this.vmPlanks = new THREE.Group();
@@ -595,6 +599,8 @@ class Game {
     this.updateCamera(dt);
     this.pirates.update(t, p && p.alive && !p.flying ? p.id : -1, W.camera.position, p ? p.home : null);
     this.kegs.update(t);
+    this.ropes.update(t);
+    if (this.net && this.net.role === 'client') for (const q of m.pirates) if (q.swingT > 0) q.swingT = Math.max(0, q.swingT - dt);
     for (const s of m.ships) if (s.keg.state === 'lit') this.fx.sparks(s.keg.ship.toWorld(new THREE.Vector3(s.keg.pos.x + 0.2, s.keg.pos.y + 0.9, s.keg.pos.z)));
     this.updateGuide(t);
     this.fx.update(dt, m);
@@ -618,7 +624,8 @@ class Game {
     inp.place = keys.has('KeyR');
     inp.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     inp.crouch = keys.has('KeyC');
-    inp.aim = rightDown && locked && this.firstPerson() && !p.keg;
+    // aiming down the sights: guns only (not the cutlass or the hook)
+    inp.aim = rightDown && locked && this.firstPerson() && !p.keg && !!C.GUNS[p.gun()].zoom;
     inp.fire = mouseDown && locked;
   }
 
@@ -725,8 +732,8 @@ class Game {
 
   updateViewModel(dt) {
     const p = this.local, fp = this.firstPerson();
-    this.vm.visible = !!fp;
-    if (!fp) return;
+    this.vm.visible = !!fp && !(p && (p.zip || p.zipping));
+    if (!this.vm.visible) return;
     const gun = p.gun();
     for (const k in this.vmGuns) this.vmGuns[k].visible = !p.keg && k === gun;
     this.vmKeg.visible = !!p.keg;
@@ -737,8 +744,17 @@ class Game {
     this.ads = (this.ads || 0) + ((p.input.aim ? 1 : 0) - (this.ads || 0)) * Math.min(1, dt * 12);
     const a = this.ads;
     g.visible = g.visible && !this.scoped;
+    if (gun === 'cutlass') {
+      // a slash from upper right down to the left
+      this.slash = Math.max(0, (this.slash || 0) - dt * 3.2);
+      const k = this.slash > 0 ? 1 - this.slash : 1, sw = Math.sin(Math.min(1, k) * Math.PI);
+      g.position.set(0.26 - sw * 0.3, -0.24 + bob + sw * 0.05, -0.5 - sw * 0.1);
+      g.rotation.set(0.5 - sw * 1.4, 0.25 + sw * 0.9, -0.4 + sw * 1.2);
+      return;
+    }
     g.position.set(0.24 * (1 - a), -0.25 + 0.14 * a + bob * (1 - a) - this.recoil * 0.03, -0.55 + this.recoil * 0.12);
     g.rotation.set(this.recoil * 0.25, 0.04, 0);
+    if (gun === 'hook') g.userData.claw.visible = p.hooks > 0;
   }
 
   // ---------- events: effects, sounds, kill feed ----------
@@ -756,6 +772,12 @@ class Game {
         case 'splash': fx.splash(e.pos, e.big); if (e.big) audio.splash(e.pos, true); break;
         case 'gunshot': fx.gunSmoke(this.muzzleOf(e), e.dir); fx.bulletHit(e.to); audio.gun(e.from, e.gun); if (p && e.id === p.id) this.recoil = 1; break;
         case 'chip': fx.chip(e.pos); audio.knock(e.pos); break;
+        case 'swing': { const q = m.pirates[e.id]; if (q) { q.swingT = 0.3; audio.whoosh(q.ship.toWorld(q.pos.clone())); } if (p && e.id === p.id) this.slash = 1; break; }
+        case 'hookShot': audio.gun(e.from, 'flintlock'); fx.gunSmoke(e.from, e.to.clone().sub(e.from).normalize()); break;
+        case 'hookMiss': fx.chip(e.pos); if (p && e.id === p.id) this.toast("The hook didn't catch on anything. Aim at another ship's deck or hull."); break;
+        case 'rope': audio.twang(e.pos); audio.knock(e.pos); if (p && e.id === p.id) this.toast('Rope fixed! Stand at either end and press E to zip across.'); break;
+        case 'ropeCut': audio.twang(e.pos, true); if (p && e.by === p.id) this.toast('You cut the rope!'); break;
+        case 'zip': { const q = m.pirates[e.id]; if (q) audio.whoosh(q.ship.toWorld(q.pos.clone())); break; }
         case 'hit': fx.redPixels(e.pos, 8); audio.thud(e.pos); if (p && e.by === p.id) this.hitmark(); break;
         case 'down':
           fx.redPixels(e.pos, 22, true);
@@ -785,7 +807,7 @@ class Game {
         case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
         case 'repair': audio.knock(e.pos); fx.dust(e.pos); if (p && e.id === p.id) this.toast('Patched up!'); break;
         case 'rack': if (p && e.id === p.id) this.toast(`Picked up the ${C.GUNS[e.gun].name}`); break;
-        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : 'The player cannon is still cooling down'); break;
+        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : e.why === 'hooks' ? "You've used both grappling hooks this game" : 'The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
         case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
         case 'warmupOver': audio.bell(1); this.big('Warm-up over!', 1.6); this.toast('Ships repaired and scores reset. The real match starts now.'); break;
@@ -874,6 +896,10 @@ class Game {
     $('gun1').innerHTML = `<div class="k">1 &middot; main gun</div><div class="nm">${g1.name}</div><div class="rl"><i style="width:${rl(p.primary) * 100}%;background:${rl(p.primary) >= 1 ? '#4f9a3a' : '#c9962a'}"></i></div>`;
     $('gun2').className = 'board gun' + (p.slot === 'secondary' ? ' on' : '');
     $('gun2').innerHTML = `<div class="k">2 &middot; sidearm</div><div class="nm">${g2.name}</div><div class="rl"><i style="width:${rl('flintlock') * 100}%;background:${rl('flintlock') >= 1 ? '#4f9a3a' : '#c9962a'}"></i></div>`;
+    $('gun3').className = 'board gun small' + (p.slot === 'cutlass' ? ' on' : '');
+    $('gun3').innerHTML = `<div class="k">3</div><div class="nm">Cutlass</div>`;
+    $('gun4').className = 'board gun small' + (p.slot === 'hook' ? ' on' : '') + (p.hooks > 0 ? '' : ' spent');
+    $('gun4').innerHTML = `<div class="k">4 &middot; ${p.hooks} left</div><div class="nm">Hook</div>`;
     // knocked out
     const dead = $('dead');
     if (!p.alive && m.state !== 'over') {
@@ -919,6 +945,8 @@ class Game {
       rack: () => `<kbd>E</kbd> swap to the ${C.GUNS[p.primary === 'musket' ? 'blunderbuss' : 'musket'].name}`,
       mast: () => "<kbd>E</kbd> climb the crow's nest",
       keg: () => t.home === p.home ? '<kbd>E</kbd> pick up your keg' : `<kbd>E</kbd> pick up ${t.home.name}'s keg`,
+      ropeA: () => '<kbd>E</kbd> zip across the rope' + (p.slot === 'cutlass' ? ' &nbsp; <kbd>Click</kbd> cut it' : ''),
+      ropeB: () => '<kbd>E</kbd> zip across the rope' + (p.slot === 'cutlass' ? ' &nbsp; <kbd>Click</kbd> cut it' : ''),
     };
     const line = lines[tgt.kind] ? lines[tgt.kind]() : '';
     return line + plank;

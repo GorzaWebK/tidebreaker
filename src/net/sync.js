@@ -3,6 +3,7 @@
 // kegs, gear, cannonballs, and only the ship blocks whose health changed since last time.
 // Players who join get one full snapshot first.
 import * as THREE from 'three';
+import * as C from '../config.js';
 
 const KEG_STATES = ['stored', 'placed', 'carried', 'lit', 'gone'];
 const r2 = v => Math.round(v * 100) / 100;
@@ -18,7 +19,7 @@ export class SnapCache {
 }
 
 export function encodeSnap(m, cache, full = false) {
-  const out = { t: r2(m.t), tm: r2(m.time), st: m.state, cd: r2(m.countdown), wu: r2(m.warmup || 0), ot: r2(m.overT), w: m.winner ? m.winner.id : -1, why: m.why || '', sh: [], pi: [], b: [] };
+  const out = { t: r2(m.t), tm: r2(m.time), st: m.state, cd: r2(m.countdown), wu: r2(m.warmup || 0), ot: r2(m.overT), w: m.winner ? m.winner.id : -1, why: m.why || '', sh: [], pi: [], b: [], rp: [] };
   m.ships.forEach((s, i) => {
     const g = s.grid, c = cache.ships[i];
     const o = { h: r3(s.health), o: s.out ? 1 : 0, sk: r3(s.sink), l: r3(s.list) };
@@ -49,9 +50,15 @@ export function encodeSnap(m, cache, full = false) {
       p.manning ? p.manning.n : -1, p.inPC ? p.inPC.ship.id : -1, p.inNest ? 1 : 0, r2(p.respawnT), r2(p.defuseT), p.tp,
       r2(p.flyPos.x), r2(p.flyPos.y), r2(p.flyPos.z), r2(p.flyVel.x), r2(p.flyVel.y), r2(p.flyVel.z),
       p.keg ? p.keg.home.id : -1, r2(p.vel.x), r2(p.vel.z),
-      st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs, p.downBy ? p.downBy.id : -1]);
+      st.knockouts, st.hits, st.planks, st.kegs, st.blocks, st.shots, st.downs, p.downBy ? p.downBy.id : -1,
+      Math.max(0, C.SLOTS.indexOf(p.slot)), p.hooks, p.zip ? 1 : 0]);
   }
   for (const b of m.balls) out.b.push(r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.vel.x), r2(b.vel.y), r2(b.vel.z), b.under >= 0 ? r2(b.under) : -1);
+  // ziplines: id, then each end as ship, local x/y/z, the spot you step off at
+  for (const r of m.ropes || []) {
+    const e = x => [x.ship.id, r3(x.local.x), r3(x.local.y), r3(x.local.z), r3(x.stand.x), r3(x.stand.y), r3(x.stand.z)];
+    out.rp.push([r.id, ...e(r.a), ...e(r.b)]);
+  }
   return out;
 }
 
@@ -122,7 +129,7 @@ export function applySnap(m, snap, localId) {
     const f = a[0], ship = m.ships[a[1]];
     const wasAlive = p.alive, wasShip = p.ship, wasTp = p.tp, wasMan = p.manning, wasPC = p.inPC, wasNest = p.inNest, wasFly = p.flying;
     p.alive = !!(f & 1); p.out = !!(f & 2); p.flying = !!(f & 4); p.isBot = !!(f & 16);
-    p.slot = f & 32 ? 'secondary' : 'primary'; p.primary = f & 64 ? 'blunderbuss' : 'musket'; p.input.aim = id === localId ? p.input.aim : !!(f & 128);
+    p.slot = a[32] != null ? C.SLOTS[a[32]] || 'primary' : (f & 32 ? 'secondary' : 'primary'); p.hooks = a[33] ?? p.hooks; p.zipping = !!a[34]; p.primary = f & 64 ? 'blunderbuss' : 'musket'; p.input.aim = id === localId ? p.input.aim : !!(f & 128);
     if (id !== localId) p.crouch = !!(f & 256);
     p.health = a[7]; p.planks = a[8];
     p.ship = ship;
@@ -137,7 +144,7 @@ export function applySnap(m, snap, localId) {
     const hostPos = new THREE.Vector3(a[2], a[3], a[4]);
     if (id === localId) {
       // we steer ourselves while walking about; the host decides everything else
-      const free = p.alive && !p.manning && !p.inPC && !p.flying && !p.inNest;
+      const free = p.alive && !p.manning && !p.inPC && !p.flying && !p.inNest && !p.zipping;
       const jumped = !wasAlive || wasShip !== ship || wasTp !== p.tp || wasFly;
       if (!free || jumped) p.pos.copy(hostPos);
       if (jumped || (p.manning && !wasMan) || (p.inPC && !wasPC) || (p.inNest && !wasNest)) { p.yaw = a[5]; p.pitch = a[6]; p.vel.set(0, 0, 0); }
@@ -149,6 +156,15 @@ export function applySnap(m, snap, localId) {
       if (!wasAlive || wasShip !== ship || wasTp !== p.tp || !p.alive) { p.pos.copy(hostPos); p.yaw = a[5]; }
     }
   });
+  if (snap.rp) {
+    const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+    const old = new Map((m.ropes || []).map(r => [r.id, r]));
+    m.ropes = snap.rp.map(a => old.get(a[0]) || {
+      id: a[0],
+      a: { ship: m.ships[a[1]], local: V3(a[2], a[3], a[4]), stand: V3(a[5], a[6], a[7]), n: -1 },
+      b: { ship: m.ships[a[8]], local: V3(a[9], a[10], a[11]), stand: V3(a[12], a[13], a[14]), n: -1 },
+    });
+  }
   m.balls = [];
   for (let n = 0; n < snap.b.length; n += 7) {
     const b = snap.b;

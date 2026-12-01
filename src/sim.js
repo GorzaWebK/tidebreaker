@@ -136,7 +136,8 @@ export class Pirate {
     this.flyPos = V(); this.flyVel = V(); this.flyFrom = null; this.flyT = 0;
     this.onGround = false; this.health = 100; this.lastHitBy = null; this.lastHitT = -99;
     this.primary = 'musket'; this.slot = 'primary';
-    this.reload = { musket: 0, blunderbuss: 0, flintlock: 0 };
+    this.reload = { musket: 0, blunderbuss: 0, flintlock: 0, cutlass: 0, hook: 0 };
+    this.hooks = C.HOOKS_PER_GAME; this.zip = null; this.swingT = 0;
     this.planks = 0; this.keg = null; this.defuseT = 0; this.walkPhase = 0;
     this.cosmetics = { hat: id % 3 === 0 ? 'tricorn' : 'bandana' };
     // online: a pirate steered from another computer. Its player moves it there and sends where it
@@ -144,7 +145,7 @@ export class Pirate {
     this.remote = null; this.netPos = null; this.netVel = V(); this.netShip = -1; this.netTp = 0; this.netGround = true;
     this.tp = 0;
   }
-  gun() { return this.slot === 'primary' ? this.primary : 'flintlock'; }
+  gun() { return this.slot === 'primary' ? this.primary : this.slot === 'secondary' ? 'flintlock' : this.slot; }
   get bodyH() { return this.crouch ? C.CROUCH_H : C.PIRATE_H; }
   get eyeH() { return this.crouch ? C.CROUCH_EYE : C.EYE; }
   edge(name) {
@@ -170,6 +171,7 @@ export class Match {
     this.warmup = opts.warmup || 0;
     // bots off: the bot seats stay empty (nobody spawns there) until a real player takes one
     this.noBots = !!opts.noBots;
+    this.ropes = []; this.ropeId = 0;   // ziplines between ships
     this.state = this.warmup > 0 ? 'warmup' : 'countdown'; this.countdown = opts.countdown ?? 3.5; this.overT = 0; this.winner = null;
     // the tutorial never ends on its own: no clock, nobody wins
     this.endless = !!opts.endless;
@@ -228,6 +230,7 @@ export class Match {
     for (const s of this.ships) this.updateShip(s, dt);
     this.updateBalls(dt);
     this.updateDebris(dt);
+    this.updateRopes();
     if (this.state === 'play' && !this.endless) this.checkWin();
   }
 
@@ -252,8 +255,9 @@ export class Match {
       k.pos.set(g.colX(ks.i), C.CELL, g.colZ(ks.k)); k.vel.set(0, 0, 0);
       s.health = 1; s.out = false; s.sink = 0; s.list = 0;
     }
-    this.balls.length = 0;
+    this.balls.length = 0; this.ropes.length = 0;
     for (const p of this.pirates) {
+      p.hooks = C.HOOKS_PER_GAME; p.zip = null;
       p.manning = p.inPC = p.inNest = null; p.keg = null; p.flying = false; p.planks = 0;
       if (p.absent) continue;
       p.out = false;
@@ -364,6 +368,7 @@ export class Match {
 
   updatePirate(p, dt) {
     if (p.absent) return;
+    if (p.swingT > 0) p.swingT = Math.max(0, p.swingT - dt);
     for (const k in p.reload) if (p.reload[k] > 0) p.reload[k] = Math.max(0, p.reload[k] - dt);
     if (!p.alive) {
       if (p.out || this.state === 'over') return;
@@ -396,9 +401,9 @@ export class Match {
     if (p.flying) { this.updateFlight(p, dt); return; }
 
     // ---- buttons ----
-    if (inp.slot === 1) p.slot = 'primary';
-    if (inp.slot === 2) p.slot = 'secondary';
+    if (inp.slot >= 1 && inp.slot <= C.SLOTS.length) p.slot = C.SLOTS[inp.slot - 1];
     inp.slot = 0;
+    if (p.zip) { this.updateZip(p, dt); return; }
     if (p.edge('use')) this.use(p);
     const altEdge = p.edge('alt');
     if (p.keg && altEdge && !frozen && !p.inPC) this.lightKeg(p);
@@ -408,7 +413,12 @@ export class Match {
     if (inp.fire && !frozen) {
       if (p.manning) this.fireCannon(p, p.manning);
       else if (p.inPC) { if (p.edge('fire')) this.launch(p, p.inPC); }
-      else if (!p.keg) this.fireGun(p);
+      else if (!p.keg) {
+        const id = p.gun();
+        if (id === 'cutlass') this.swing(p);
+        else if (id === 'hook') { if (p.edge('fire')) this.shootHook(p); }
+        else this.fireGun(p);
+      }
     }
     if (!inp.fire) p.latch.fire = false;
 
@@ -467,6 +477,11 @@ export class Match {
       const k = sh.keg;
       if (k.ship === s && (k.state === 'stored' || k.state === 'placed') && Math.abs(k.pos.y - p.pos.y) < 1.3) consider(k, 'keg', hd(k.pos) - 0.3);
     }
+    // either end of a zipline
+    for (const r of this.ropes) for (const end of ['a', 'b']) {
+      const e = r[end];
+      if (e.ship === s && Math.abs(e.stand.y - p.pos.y) < 1.6) consider(r, end === 'a' ? 'ropeA' : 'ropeB', hd(e.stand) - 0.2);
+    }
     return best;
   }
 
@@ -493,6 +508,7 @@ export class Match {
         if (this.pirates.some(q => q.inNest === t)) { this.emit({ type: 'denied', id: p.id, why: 'nest' }); break; }
         p.inNest = t; this.emit({ type: 'climb', id: p.id }); break;
       case 'keg': t.state = 'carried'; t.carrier = p; p.keg = t; this.emit({ type: 'kegPickup', id: p.id, ship: t.home.id }); break;
+      case 'ropeA': case 'ropeB': this.startZip(p, t, tgt.kind === 'ropeA' ? 'a' : 'b'); break;
     }
   }
 
@@ -713,7 +729,7 @@ export class Match {
     p.alive = false;
     if (p.manning) { p.manning.manner = null; p.manning = null; }
     if (p.inPC) { p.inPC.occupant = null; p.inPC = null; }
-    p.inNest = null; p.flying = false;
+    p.inNest = null; p.flying = false; p.zip = null; p.zipping = false;
     const wp = p.ship.toWorld(tA.copy(p.pos).add(tB.set(0, 0.9, 0)), V());
     if (p.keg) {
       const k = p.keg; p.keg = null; k.carrier = null;
@@ -809,6 +825,122 @@ export class Match {
       }
     }
     return { point: V().copy(o).addScaledVector(d, best), pirate, block };
+  }
+
+  // ======================= cutlass =======================
+  swing(p) {
+    if (p.reload.cutlass > 0) return;
+    p.reload.cutlass = C.GUNS.cutlass.reload;
+    this.emit({ type: 'swing', id: p.id });
+    p.swingT = 0.3;
+    const look = this.look(p), me = p.ship.toWorld(tA.copy(p.pos), V());
+    const fwd = p.ship.dirToWorld(V().set(look.x, 0, look.z).normalize());
+    // anyone in front of us and within reach
+    let hitSomeone = false;
+    for (const q of this.pirates) {
+      if (!q.alive || q === p || q.home === p.home || q.flying) continue;
+      const at = q.ship.toWorld(tB.copy(q.pos), V());
+      const to = at.sub(me);
+      if (Math.abs(to.y) > 1.4) continue;
+      to.y = 0;
+      const d = to.length();
+      if (d > C.GUNS.cutlass.range || (d > 0.3 && to.normalize().dot(fwd) < 0.45)) continue;
+      q.health -= C.GUNS.cutlass.damage; q.lastHitBy = p; q.lastHitT = this.t;
+      p.stats.hits++; hitSomeone = true;
+      this.emit({ type: 'hit', id: q.id, by: p.id, pos: q.ship.toWorld(tB.copy(q.pos).add(tC.set(0, 1.1, 0)), V()) });
+      if (q.health <= 0) this.downPirate(q, 'slashed', p);
+    }
+    // cut any zipline that ends near us
+    for (const r of this.ropes.slice()) for (const end of ['a', 'b']) {
+      const e = r[end];
+      if (e.ship === p.ship && e.stand.distanceTo(p.pos) < C.ROPE_CUT_RANGE) { this.cutRope(r, p); break; }
+    }
+    return hitSomeone;
+  }
+
+  // ======================= grappling hook and ziplines =======================
+  // shoot the hook: it sticks where it hits (a block on any ship), and the other end drops at our feet
+  shootHook(p) {
+    if (p.reload.hook > 0) return;
+    if (p.hooks <= 0) { this.emit({ type: 'denied', id: p.id, why: 'hooks' }); return; }
+    p.reload.hook = C.GUNS.hook.reload;
+    const eye = this.eyeWorld(p), dirW = p.ship.dirToWorld(this.look(p));
+    const hit = this.raycast(eye, dirW, C.GUNS.hook.range, p);
+    this.emit({ type: 'hookShot', id: p.id, from: eye.clone(), to: hit.point.clone() });
+    if (!hit.block || hit.pirate) { this.emit({ type: 'hookMiss', id: p.id, pos: hit.point.clone() }); return; }
+    const far = hit.block.ship, farLocal = far.toLocal(hit.point, V());
+    if (far === p.ship && farLocal.distanceTo(p.pos) < 4) { this.emit({ type: 'hookMiss', id: p.id, pos: hit.point.clone() }); return; }
+    const stand = this.standSpotNear(far, farLocal);
+    if (!stand) { this.emit({ type: 'hookMiss', id: p.id, pos: hit.point.clone() }); return; }
+    p.hooks--;
+    const g = p.ship.grid, [i, j, k] = g.toCell(p.pos.x, p.pos.y - 0.2, p.pos.z);
+    const rope = {
+      id: ++this.ropeId, owner: p.id,
+      a: { ship: far, local: farLocal, n: hit.block.n, stand },
+      b: { ship: p.ship, local: p.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), n: g.solid(i, j, k) ? g.idx(i, j, k) : -1, stand: p.pos.clone() },
+    };
+    this.ropes.push(rope);
+    this.emit({ type: 'rope', id: p.id, pos: hit.point.clone() });
+  }
+
+  // somewhere a pirate can stand near a point on a ship: a clear spot with floor under it
+  standSpotNear(s, at) {
+    const g = s.grid;
+    for (const up of [0.3, 0.8, 1.3, 1.8, 2.4, 3.0]) for (let rad = 0; rad <= 1.5; rad += 0.25) for (let a = 0; a < (rad ? 8 : 1); a++) {
+      const x = at.x + Math.cos(a * Math.PI / 4) * rad, z = at.z + Math.sin(a * Math.PI / 4) * rad;
+      // drop down onto whatever floor is below this spot
+      let y = at.y + up;
+      if (!s.near(tD.set(x, y, z), -0.3)) continue;
+      const [ci, cj, ck] = g.toCell(x, y, z);
+      let jj = cj; while (jj > 0 && !g.solid(ci, jj - 1, ck)) jj--;
+      if (jj <= 0 && !g.solid(ci, 0, ck)) continue;
+      y = jj * CELL + 0.01;
+      if (y > at.y + 3.2 || y < at.y - 3.5) continue;
+      if (!this.collides(s, x, y, z)) return new THREE.Vector3(x, y, z);
+    }
+    return null;
+  }
+
+  ropeWorld(e, out = V()) { return e.ship.toWorld(e.local, out); }
+
+  startZip(p, r, from) {
+    const to = from === 'a' ? 'b' : 'a';
+    const A = this.ropeWorld(r[from]), B = this.ropeWorld(r[to]);
+    p.zip = { rope: r, from, to, s: 0, len: Math.max(1, A.distanceTo(B)) }; p.zipping = true;
+    p.crouch = false; p.tp++;
+    this.emit({ type: 'zip', id: p.id });
+  }
+
+  // hang under the rope and slide along it; at the far end, step off onto that ship
+  updateZip(p, dt) {
+    const z = p.zip, r = z.rope;
+    if (!this.ropes.includes(r)) { this.dropOffZip(p); return; }
+    z.s = Math.min(1, z.s + C.ZIP_SPEED * dt / z.len);
+    const A = this.ropeWorld(r[z.from]), B = this.ropeWorld(r[z.to]);
+    const w = A.lerp(B, z.s); w.y -= 1.75 - Math.sin(z.s * Math.PI) * 0.2;
+    p.ship.toLocal(w, p.pos); p.vel.set(0, 0, 0); p.onGround = false;
+    if (z.s >= 1) {
+      const end = r[z.to];
+      p.ship = end.ship; p.pos.copy(end.stand); p.zip = null; p.zipping = false; p.tp++;
+      if (this.collides(p.ship, p.pos.x, p.pos.y, p.pos.z)) this.unwedge(p);
+      this.emit({ type: 'zipLand', id: p.id });
+    }
+  }
+  // the rope was cut under us: let go and fall
+  dropOffZip(p) { p.zip = null; p.zipping = false; p.vel.set(0, -1, 0); p.tp++; }
+
+  cutRope(r, by = null) {
+    const i = this.ropes.indexOf(r);
+    if (i < 0) return;
+    this.ropes.splice(i, 1);
+    this.emit({ type: 'ropeCut', by: by ? by.id : -1, pos: this.ropeWorld(r.a).lerp(this.ropeWorld(r.b), 0.5) });
+  }
+
+  updateRopes() {
+    for (const r of this.ropes.slice()) {
+      const gone = e => (e.n >= 0 && !e.ship.grid.hp[e.n]) || e.ship.out && e.ship.sink > 1;
+      if (gone(r.a) || gone(r.b)) this.cutRope(r);
+    }
   }
 
   // ======================= cannons =======================

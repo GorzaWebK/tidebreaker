@@ -106,6 +106,25 @@ export class Audio {
     n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + 0.05);
   }
   bigBoom(pos) { this.boom(pos); this.boom(pos); this.crack(pos, true); }
+  // a blade or rope cutting the air
+  whoosh(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.5);
+    const n = this.noiseSrc(); const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(2600, t + 0.18);
+    const g = c.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.06); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + 0.25);
+  }
+  // a rope going taut, or snapping when it's cut
+  twang(pos, snap = false) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.spatial(pos, 0.6);
+    const o = c.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(snap ? 340 : 160, t); o.frequency.exponentialRampToValueAtTime(snap ? 60 : 120, t + (snap ? 0.25 : 0.4));
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+    const g = c.createGain(); g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + (snap ? 0.3 : 0.45));
+    o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + 0.5);
+  }
 
   splash(pos, big) {
     if (!this.ctx) return;

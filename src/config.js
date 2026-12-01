@@ -58,7 +58,13 @@ export const GUNS = {
   musket:      { name: 'Musket',      pellets: 1, spread: 0.03,  aimSpread: 0.002, range: 110, damage: 75, reload: 3.0, zoom: 22, scope: true, blockChance: 1, blockDmg: 3 },   // 2 shots break a hull block
   blunderbuss: { name: 'Blunderbuss', pellets: 7, spread: 0.10,  aimSpread: 0.075, range: 18,  damage: 18, reload: 2.4, zoom: 62, blockChance: 1, blockDmg: 1 },   // 7 pellets: one blast up close breaks a hull block
   flintlock:   { name: 'Flintlock',   pellets: 1, spread: 0.025, aimSpread: 0.01,  range: 40,  damage: 40, reload: 1.6, zoom: 55, blockChance: 1, blockDmg: 2 },   // 3 shots break a hull block
+  // not guns, but they sit in the same slots
+  cutlass:     { name: 'Cutlass',     melee: true, range: 2.3, damage: 55, reload: 0.55 },     // two slashes knock someone out
+  hook:        { name: 'Grappling hook', hook: true, range: 55, reload: 0.8 },
 };
+// keys 1-4 pick these
+export const SLOTS = ['primary', 'secondary', 'cutlass', 'hook'];
+export const HOOKS_PER_GAME = 2, ZIP_SPEED = 11, ROPE_CUT_RANGE = 2.4;
 
 // ---- planks ----
 export const PLANK = { len: 1.6, thick: 0.12, wide: 0.5 };

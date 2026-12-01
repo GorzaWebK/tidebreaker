@@ -13,7 +13,7 @@ Part of Brain Break Lab. Computer only (keyboard and mouse).
 - **F** light the keg you're carrying, or hold next to a lit keg (standing still) to defuse it
 - **Right click** (hold): aim down the sights. The musket has a scope
 - **R**: put down a plank where you're looking, or fix a cracked block
-- **1 / 2** or mouse wheel: main gun / flintlock, **Tab** scores, **Esc** pause
+- **1 / 2 / 3 / 4** or mouse wheel: main gun / flintlock / cutlass / grappling hook (2 per game: shoot it at another ship, **E** at either end to zip across, slash near an end to cut it), **Tab** scores, **Esc** pause
 
 ## Rules
 

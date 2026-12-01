@@ -51,7 +51,7 @@ export function buildPirate(p, colorHex, withTag = false) {
   const pet = makePet(cos.pet);
   if (pet) { pet.position.set(-0.3, 1.42, -0.03); pet.userData.y0 = 1.42; body.add(pet); }
   // guns held in the right hand
-  const guns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock() };
+  const guns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock(), cutlass: I.cutlass(), hook: I.hookGun() };
   for (const k in guns) { const gm = guns[k]; applyGunSkin(gm, cos.skin); gm.rotation.x = Math.PI / 2; gm.position.set(0.02, -0.52, 0.05); gm.visible = false; armR.add(gm); }
   // a keg in both arms, planks under one arm
   const keg = I.powderKeg(); keg.scale.setScalar(0.8); keg.position.set(0, 0.8, 0.32); keg.visible = false; body.add(keg);
@@ -107,6 +107,7 @@ export class PiratesView {
       // crouching: drop the body and bend the legs forward so the feet stay on the deck
       v.body.position.y = p.crouch ? -0.4 : 0;
       if (p.crouch) { v.legL.rotation.x = -1.0 + sw * 0.3; v.legR.rotation.x = -1.0 - sw * 0.3; }
+      else if (p.zip || p.zipping) { v.legL.rotation.x = 0.3; v.legR.rotation.x = 0.1; }
       else { v.legL.rotation.x = sw; v.legR.rotation.x = -sw; }
       const gunId = p.gun();
       for (const k in v.guns) v.guns[k].visible = !p.keg && !p.manning && !p.inPC && k === gunId;
@@ -115,6 +116,8 @@ export class PiratesView {
       if (v.pet) v.pet.userData.anim(t + p.id * 1.7);
       if (p.keg) { v.armL.rotation.x = v.armR.rotation.x = -1.2; }
       else if (p.manning || p.inPC) { v.armR.rotation.x = -0.9; v.armL.rotation.x = -0.9; }
+      else if (p.zip || p.zipping) { v.armR.rotation.x = v.armL.rotation.x = -3.0; }   // hanging off the rope
+      else if (p.swingT > 0) { v.armR.rotation.x = -2.4 + (1 - p.swingT / 0.3) * 2.2; v.armL.rotation.x = -sw * 0.8; }
       else if (p.defuseT > 0) { v.armR.rotation.x = -1.4 + Math.sin(t * 20) * 0.2; v.armL.rotation.x = -1.2; }
       else { v.armR.rotation.x = -1.3 - p.pitch * 0.8; v.armL.rotation.x = -sw * 0.8; }
       const d = camPos.distanceTo(wp);

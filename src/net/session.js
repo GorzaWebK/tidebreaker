@@ -198,7 +198,7 @@ export class HostSession {
       p.crouch = !!(f & 32) && !p.manning && !p.inPC && !p.inNest;
       inp.use = pl.pend.u > 0; if (inp.use) pl.pend.u--;
       inp.place = pl.pend.pl > 0; if (inp.place) pl.pend.pl--;
-      if ((i.sl === 1 && p.slot !== 'primary') || (i.sl === 2 && p.slot !== 'secondary')) inp.slot = i.sl;
+      if (i.sl >= 1 && i.sl <= C.SLOTS.length && p.slot !== C.SLOTS[i.sl - 1]) inp.slot = i.sl;
       if (typeof i.y === 'number') inp.dyaw = wrapAngle(i.y - p.yaw);
       if (typeof i.pt === 'number') inp.dpitch = i.pt - p.pitch;
     }
@@ -306,11 +306,10 @@ export class ClientSession {
         p.yaw += inp.dyaw;
         p.pitch = THREE.MathUtils.clamp(p.pitch + inp.dpitch, -1.45, 1.45);
       }
-      if (inp.slot === 1) p.slot = 'primary';
-      if (inp.slot === 2) p.slot = 'secondary';
+      if (inp.slot >= 1 && inp.slot <= C.SLOTS.length) p.slot = C.SLOTS[inp.slot - 1];
       if (inp.slot) this.wantSlot = inp.slot;
       inp.slot = 0;
-      if (!p.manning && !p.inPC && !p.flying && !p.inNest) m.movePirate(p, dt, m.state === 'countdown' || m.state === 'over');
+      if (!p.manning && !p.inPC && !p.flying && !p.inNest && !p.zipping) m.movePirate(p, dt, m.state === 'countdown' || m.state === 'over');
       if (p.flying) { p.flyVel.y -= C.GRAVITY_BALL * dt; p.flyPos.addScaledVector(p.flyVel, dt); }
     } else p.respawnT = Math.max(0, p.respawnT - dt);
     inp.dyaw = 0; inp.dpitch = 0;
