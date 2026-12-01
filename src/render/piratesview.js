@@ -53,7 +53,7 @@ export function buildPirate(p, colorHex, withTag = false) {
   if (pet) { pet.position.set(-0.3, 1.42, -0.03); pet.userData.y0 = 1.42; body.add(pet); }
   // guns held in the right hand
   const guns = { musket: I.musket(), blunderbuss: I.blunderbuss(), flintlock: I.flintlock(), cutlass: I.cutlass(), hook: I.hookGun() };
-  for (const k in guns) { const gm = guns[k]; applyGunSkin(gm, cos.skin); gm.rotation.x = Math.PI / 2; gm.position.set(0.02, -0.52, 0.05); gm.visible = false; armR.add(gm); }
+  for (const k in guns) { const gm = guns[k]; applyGunSkin(gm, cos.skin); gm.rotation.set(Math.PI / 2, Math.PI, 0); gm.position.set(-0.02, -0.52, 0.05); gm.visible = false; armR.add(gm); }
   // a keg in both arms, planks under one arm
   const keg = I.powderKeg(); keg.scale.setScalar(0.8); keg.position.set(0, 0.8, 0.32); keg.visible = false; body.add(keg);
   const planks = new THREE.Group();

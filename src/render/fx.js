@@ -95,9 +95,9 @@ export class Fx {
   }
 
   muzzle(pos, dir) {
-    for (let n = 0; n < 9; n++) {
+    for (let n = 0; n < 4; n++) {
       const v = dir.clone().multiplyScalar(2 + Math.random() * 5).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random(), (Math.random() - 0.5) * 1.5));
-      this.puff(pos.clone().addScaledVector(dir, n * 0.15), { size: 0.35 + Math.random() * 0.3, grow: 3, life: 2.2, vel: v, color: n < 2 ? 0xfff0c0 : 0xf2f2f2, grav: -0.3 });
+      this.puff(pos.clone().addScaledVector(dir, n * 0.2), { size: 0.25 + Math.random() * 0.2, grow: 2.2, life: 1.1, vel: v, color: n < 1 ? 0xfff0c0 : 0xf2f2f2, opacity: 0.55, grav: -0.3 });
     }
     this.puff(pos, { size: 0.5, grow: 1.5, life: 0.15, color: 0xffc04a, opacity: 1, vel: new THREE.Vector3() });
     this.flash.position.copy(pos); this.flash.distance = 18;
@@ -122,7 +122,7 @@ export class Fx {
       this.flash.position.copy(pos); this.flash.distance = 18; this.flash.intensity = 30; this.flashT = 0.1;
       return;
     }
-    for (let i = 0; i < 8; i++) this.puff(pos, { size: 0.35, grow: 2.6, life: 1.5, color: i < 3 ? 0x9a8a78 : 0xd8d2c8, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4) });
+    for (let i = 0; i < 4; i++) this.puff(pos, { size: 0.3, grow: 2, life: 0.9, opacity: 0.6, color: i < 2 ? 0x9a8a78 : 0xd8d2c8, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4) });
     this.puff(pos, { size: 0.6, grow: 1.8, life: 0.18, color: 0xffb14a, opacity: 1, vel: new THREE.Vector3() });
     this.flash.position.copy(pos); this.flash.distance = 18; this.flash.intensity = 40; this.flashT = 0.1;
   }
@@ -135,9 +135,9 @@ export class Fx {
   }
   // a small puff at the muzzle that drifts forward and up, plus a quick flash
   gunSmoke(pos, dir) {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       const v = dir.clone().multiplyScalar(0.8 + i * 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.15, 0.25 + Math.random() * 0.15, (Math.random() - 0.5) * 0.15));
-      this.wisp(pos.clone().addScaledVector(dir, i * 0.06), v, 0.12 + i * 0.03, 1.1 + Math.random() * 0.5, 4.5);
+      this.wisp(pos.clone().addScaledVector(dir, i * 0.06), v, 0.1 + i * 0.03, 0.6 + Math.random() * 0.3, 2.5, 0.35);
     }
     this.wisp(pos, new THREE.Vector3(), 0.18, 0.06, 1, 1, 0xffd27a);
   }
@@ -161,9 +161,9 @@ export class Fx {
   }
 
   kegBoom(pos) {
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 14; i++) {
       const v = new THREE.Vector3((Math.random() - 0.5) * 10, Math.random() * 9, (Math.random() - 0.5) * 10);
-      this.puff(pos, { size: 0.6 + Math.random() * 0.6, grow: 3.5, life: 2.4, color: i < 8 ? 0xffb03a : i < 14 ? 0x6a5a4a : 0xc8c0b4, vel: v, opacity: 0.95, grav: 0.5 });
+      this.puff(pos, { size: 0.5 + Math.random() * 0.5, grow: 2.8, life: 1.5, color: i < 6 ? 0xffb03a : i < 10 ? 0x6a5a4a : 0xc8c0b4, vel: v, opacity: 0.95, grav: 0.5 });
     }
     this.puff(pos, { size: 2.2, grow: 2.5, life: 0.3, color: 0xfff0a0, opacity: 1, vel: new THREE.Vector3() });
     this.flash.position.copy(pos); this.flash.intensity = 220; this.flash.distance = 40; this.flashT = 0.25;
@@ -252,7 +252,7 @@ export class Fx {
       } else this.m.makeTranslation(b.pos.x, b.pos.y, b.pos.z);
       this.balls.setMatrixAt(i, this.m);
       this.balls.setColorAt(i, this.col.set(b.kind === 'chain' ? 0x8a8a92 : b.kind === 'shock' ? 0x4fb6ff : 0x1d1d22));
-      if (b.under < 0 && Math.random() < dt * 30) this.puff(b.pos, { size: 0.12, grow: 1.6, life: 0.6, color: b.kind === 'shock' ? 0x8fd2ff : 0xdedede, opacity: 0.5, vel: new THREE.Vector3(0, 0.2, 0), grav: 0 });
+      if (b.under < 0 && Math.random() < dt * 10) this.puff(b.pos, { size: 0.1, grow: 1.3, life: 0.4, color: b.kind === 'shock' ? 0x8fd2ff : 0xdedede, opacity: 0.35, vel: new THREE.Vector3(0, 0.2, 0), grav: 0 });
     });
     this.balls.count = match.balls.length;
     this.balls.instanceMatrix.needsUpdate = true;

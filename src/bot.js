@@ -612,6 +612,8 @@ export class BotDirector {
         const hit = m.raycast(eye, dir, d + 0.5, p);
         if (hit.pirate === q) { bd = d; best = q; }
       }
+      if (best !== br.lastTarget) { br.holdT = diff.settle * (0.7 + Math.random() * 0.6); br.aimPt = null; }
+      br.lastTarget = best;
       br.target = best;
       // now and then lob the bomb at someone a little way off, if they're on a ship (not mid-air)
       br.lob = !!best && p.bombs > 0 && !p.keg && Math.random() < 0.35;
@@ -627,19 +629,31 @@ export class BotDirector {
     if (C.SLOTS.indexOf(p.slot) + 1 !== want) p.input.slot = want;
     p.input.aim = dist > 10;
     const lob = br.lob && dist > 4 && dist < 14 && p.bombs > 0;
-    let dirW = V().subVectors(qw, eye).normalize();
+    // no aimbot: the bot's aim trails a moving target, and each shot carries its own miss that grows with range
+    if (!br.aimPt) br.aimPt = qw.clone(); else br.aimPt.lerp(qw, Math.min(1, dt / diff.lag));
+    if (!br.miss) this.rollMiss(br, diff);
+    const aimAt = br.aimPt.clone().addScaledVector(br.miss, dist);
+    let dirW = V().subVectors(lob ? qw : aimAt, eye).normalize();
     if (lob) { const arc = solveArc(eye, qw.clone().setY(qw.y - 1), C.BOMB.speed + 1, C.GRAVITY); if (arc) dirW = arc; }
     const dl = p.ship.dirToLocal(dirW);
     const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1)) - (lob ? 0.12 : 0);
     this.face(p, yaw, dt, 7);
     p.input.dpitch = THREE.MathUtils.clamp(pitch - p.pitch, -dt * 5, dt * 5);
     let dy = yaw - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    if (Math.abs(dy) < 0.05 && Math.abs(pitch - p.pitch) < 0.05) {
-      // wobble the aim a little so bots miss sometimes
-      p.yaw += (Math.random() - 0.5) * diff.gunErr * 2;
-      p.pitch += (Math.random() - 0.5) * diff.gunErr * 2;
+    br.holdT = (br.holdT || 0) - dt;
+    // far-off shots are hopeful: a bot only takes them now and then
+    const longShot = dist > 30 && Math.random() > 0.35;
+    if (Math.abs(dy) < 0.05 && Math.abs(pitch - p.pitch) < 0.05 && br.holdT <= 0 && !longShot) {
       if (lob) { p.input.bomb = true; br.lob = false; } else p.input.fire = true;
+      br.holdT = diff.pause * (0.5 + Math.random());
+      this.rollMiss(br, diff);
     }
     return true;
+  }
+
+  // where the next shot strays to, as a direction offset (multiplied by range)
+  rollMiss(br, diff) {
+    const r = diff.gunErr * Math.sqrt(-2 * Math.log(1 - Math.random() * 0.999)) * 0.7, a = Math.random() * Math.PI * 2;
+    (br.miss ||= V()).set(Math.cos(a) * r, Math.sin(a) * r * 0.8, Math.sin(a + 1.3) * r);
   }
 }

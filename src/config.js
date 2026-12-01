@@ -111,9 +111,12 @@ export const SINK_TO = 0.35;        // after nightfall that line creeps up to th
 export const MATCH_TIME = 10 * 60;
 
 export const DIFFICULTY = {
-  easy:   { aimErr: 0.12, aimSpeed: 0.7, think: 1.6, gunErr: 0.1, react: 1.4, raid: 0.3 },
-  normal: { aimErr: 0.045, aimSpeed: 1.4, think: 0.8, gunErr: 0.04, react: 0.6, raid: 0.7 },
-  hard:   { aimErr: 0.025, aimSpeed: 2.1, think: 0.4, gunErr: 0.022, react: 0.35, raid: 1 },
+  // gunErr: how far off a bot's gun aim is (radians, a fresh miss each shot); settle: seconds a bot lines up
+  // before its first shot at someone new; pause: extra wait between shots; lag: how slowly its aim follows a
+  // moving target (seconds behind)
+  easy:   { aimErr: 0.12, aimSpeed: 0.7, think: 1.6, gunErr: 0.15, react: 1.4, raid: 0.3, settle: 1.2, pause: 1.0, lag: 0.45 },
+  normal: { aimErr: 0.045, aimSpeed: 1.4, think: 0.8, gunErr: 0.085, react: 0.6, raid: 0.7, settle: 0.8, pause: 0.6, lag: 0.3 },
+  hard:   { aimErr: 0.025, aimSpeed: 2.1, think: 0.4, gunErr: 0.05, react: 0.35, raid: 1, settle: 0.5, pause: 0.3, lag: 0.18 },
 };
 
 // ---- doubloons ----
