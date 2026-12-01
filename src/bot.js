@@ -97,7 +97,8 @@ const pc0Ready = pc => !pc.broken && !pc.occupant && pc.cooldown <= 0;
 
 // ---------------- brains ----------------
 class Brain {
-  constructor() { this.role = 'guard'; this.job = null; this.path = null; this.pathT = 0; this.stuckT = 0; this.last = V(); this.aim = null; this.hold = 0; this.useCool = 0; this.target = null; this.seeT = 0; this.raidShip = null; }
+  constructor() { this.role = 'guard'; this.job = null; this.path = null; this.pathT = 0; this.stuckT = 0; this.last = V(); this.aim = null; this.hold = 0; this.useCool = 0; this.target = null; this.seeT = 0; this.raidShip = null; this.ban = {}; this.failT = 0; this.idleT = 0; }
+  banned(role, t) { return (this.ban[role] || 0) > t; }
   set(role, job = null) {
     if (role !== this.role || job !== this.job) { this.path = null; this.aim = null; this.hold = 0; }
     this.role = role; this.job = job;
@@ -135,6 +136,24 @@ export class BotDirector {
         case 'snipe': this.sniper(p, br, dt); break;
         default: this.guard(p, br, dt, diff);
       }
+      this.watchdog(p, br, dt);
+    }
+  }
+
+  // a bot that can't get to its job (no way there, or stood still for a while without doing it)
+  // gives that job up for a bit and the next plan hands it something else
+  watchdog(p, br, dt) {
+    const m = this.match;
+    const moved = br.wd ? br.wd.distanceTo(p.pos) > 0.01 : true;
+    (br.wd ||= V()).copy(p.pos);
+    const busy = p.manning || p.inPC || p.inNest || p.flying || br.role === 'guard' || br.role === 'defuse' || br.target || m.time - (br.placingAt ?? -9) < 0.6;
+    br.idleT = !moved && !busy ? br.idleT + dt : 0;
+    if (br.noPath && br.role !== 'guard') br.failT += dt; else br.failT = 0;
+    if ((br.idleT > 6 || br.failT > 4) && (br.role === 'gun' || br.role === 'repair' || br.role === 'snipe') && !p.keg) {
+      br.ban[br.role] = m.time + 12;
+      if (br.role === 'gun' && br.job) br.ban['gun' + br.job.n] = m.time + 25;
+      br.idleT = br.failT = 0; br.noPath = false;
+      br.set('guard');
     }
   }
 
@@ -165,10 +184,11 @@ export class BotDirector {
     const taken = new Set();
     home.sort((a, b) => (b.manning ? 1 : 0) - (a.manning ? 1 : 0));
     const rest = [];
+    const now = m.time;
     for (const p of home) {
-      if (taken.size < nGun) {
+      if (taken.size < nGun && !p.brain.banned('gun', now)) {
         let c = p.brain.role === 'gun' && guns.includes(p.brain.job) && !taken.has(p.brain.job) ? p.brain.job : null;
-        if (!c) c = guns.filter(x => !taken.has(x)).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
+        if (!c) c = guns.filter(x => !taken.has(x) && !p.brain.banned('gun' + x.n, now)).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
         if (c) { taken.add(c); p.brain.set('gun', c); continue; }
       }
       rest.push(p);
@@ -180,9 +200,9 @@ export class BotDirector {
     let assaultSent = home.some(p => p.brain.role === 'raid' && p.brain.assault && p.ship === s);
     // one musket bot climbs the crow's nest to snipe, if there are hands to spare
     const nest = s.masts.find(mm => mm.nestY && !mm.broken);
-    let sniper = rest.find(p => p.brain.role === 'snipe');
+    let sniper = rest.find(p => p.brain.role === 'snipe' && !p.brain.banned('snipe', now));
     if (!nest) sniper = null;
-    else if (!sniper && rest.length >= 2) sniper = rest.find(p => p.primary === 'musket' && p.brain.role !== 'raid');
+    else if (!sniper && rest.length >= 2) sniper = rest.find(p => p.primary === 'musket' && p.brain.role !== 'raid' && !p.brain.banned('snipe', now));
     if (sniper) { sniper.brain.set('snipe', nest); rest.splice(rest.indexOf(sniper), 1); }
     for (const p of rest) {
       if (!raidSent && kegReady && pcReady && m.time > 25 && Math.random() < diff.raid * 0.5) {
@@ -191,7 +211,7 @@ export class BotDirector {
         p.brain.raidShip = targets.sort((a, b) => b.health - a.health)[0] || null;
         if (p.brain.raidShip) { p.brain.assault = false; p.brain.set('raid'); continue; }
       }
-      if (holes && p.brain.role !== 'raid') { p.brain.set('repair'); continue; }
+      if (holes && p.brain.role !== 'raid' && !p.brain.banned('repair', now)) { p.brain.set('repair'); continue; }
       if (p.brain.role === 'raid' && (kegReady || p.brain.assault)) continue;
       // no cannons left to man and nothing to patch: fly across and fight on their deck instead of standing about
       if (!guns.length && pcReady && !assaultSent && m.time > 15) {
@@ -254,7 +274,14 @@ export class BotDirector {
     if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < 1.85 && Math.abs(p.pos.y - c.pos.y) < 0.6) { this.press(p, br, c); return; }
     const g = p.ship.grid;
     // any bit of deck close enough to grab the cannon (the spot right behind it can be the stair opening)
-    this.goTo(p, br, dt, (i, j, k) => j === DECK_J && Math.hypot(g.colX(i) - c.pos.x, g.colZ(k) - c.pos.z) < 1.7, 'gun' + c.n);
+    const there = this.goTo(p, br, dt, (i, j, k) => j === DECK_J && Math.hypot(g.colX(i) - c.pos.x, g.colZ(k) - c.pos.z) < 1.7, 'gun' + c.n);
+    if (there && !br.noPath) this.stepToward(p, c.pos, dt);
+  }
+
+  stepToward(p, at, dt) {
+    const dx = at.x - p.pos.x, dz = at.z - p.pos.z;
+    this.face(p, Math.atan2(dx, dz), dt, 9);
+    p.input.mz = 0.5;
   }
 
   aimCannon(p, br, c, dt, diff) {
@@ -324,7 +351,7 @@ export class BotDirector {
     if (p.manning || p.inPC) { this.press(p, br); return; }
     if (p.planks === 0) {
       const barrels = s.barrels.filter(b => !b.broken);
-      if (!barrels.length) { br.set('guard'); return; }
+      if (!barrels.length) { br.ban.repair = m.time + 30; br.set('guard'); return; }
       barrels.sort((a, c) => a.pos.distanceTo(p.pos) - c.pos.distanceTo(p.pos));
       if (br.noPath && br.pathKey && br.pathKey.startsWith('barrel') && barrels.length > 1 && m.time - (br.flipAt || 0) > 2) { br.barrelFlip = !br.barrelFlip; br.flipAt = m.time; br.path = null; }
       const b = barrels[br.barrelFlip && barrels.length > 1 ? 1 : 0];
@@ -338,10 +365,11 @@ export class BotDirector {
     for (const [n, t] of br.skip) if (m.time > t) br.skip.delete(n);
     if (br.hole && br.pathKey === 'hole' + br.hole.n && br.noPath) { br.skip.set(br.hole.n, m.time + 20); br.hole = null; }
     if (!br.hole || this.covered(s, br.hole)) br.hole = this.pickHole(p, s, br.skip);
-    if (!br.hole) { br.set('guard'); return; }
+    if (!br.hole) { br.ban.repair = m.time + 6; br.set('guard'); return; }
     const h = br.hole;
     const eye = V().set(p.pos.x, p.pos.y + p.eyeH, p.pos.z);
     if (eye.distanceTo(h.c) < 2.9) {
+      br.placingAt = m.time;
       this.face(p, Math.atan2(h.c.x - p.pos.x, h.c.z - p.pos.z), dt, 8);
       br.hold += dt;
       if (br.hold > 0.35) {
@@ -542,17 +570,25 @@ export class BotDirector {
 
   guard(p, br, dt, diff) {
     if (p.manning || p.inPC) { this.press(p, br); return; }
-    // wander to a lookout spot on deck and keep an eye out
-    const g = p.ship.grid;
+    // walk to a lookout spot on deck and keep an eye out. If it can't be reached (stairs or deck smashed),
+    // any bit of deck will do; if there's none of that either, patrol back and forth over whatever part
+    // of the ship can still be reached, so raiders down there still get met
+    const g = p.ship.grid, m = this.match;
     const spot = (p.id * 7) % Math.max(1, g.nx - 12) + 6;
-    if ((br.pathKey === 'guard' + spot || br.pathKey === 'guardAny') && br.noPath) {
-      // the lookout spot can't be reached (stairs or deck smashed): any bit of deck will do,
-      // and if there's none of that either, wander somewhere else instead of jumping on the spot
-      if (br.pathKey === 'guardAny') { br.wander = (br.wander || 0) + 1; this.goTo(p, br, dt, (i, j, k) => Math.abs(i - ((br.wander * 13) % g.nx)) < 3, 'wander' + (br.wander % 4)); return; }
-      this.goTo(p, br, dt, (i, j, k) => j >= DECK_J, 'guardAny');
+    if (!br.gmode || m.time > (br.gRetry || 0)) { br.gmode = 'spot'; br.gRetry = m.time + 15; }
+    if (br.gmode === 'spot') {
+      this.goTo(p, br, dt, (i, j, k) => j >= DECK_J && Math.abs(i - spot) <= 2 && k > g.nz / 2 - 2 && k < g.nz - 2, 'guard' + spot);
+      if (br.noPath) { br.gmode = 'any'; br.path = null; }
       return;
     }
-    this.goTo(p, br, dt, (i, j, k) => j >= DECK_J && Math.abs(i - spot) <= 2 && k > g.nz / 2 - 2 && k < g.nz - 2, 'guard' + spot);
+    if (br.gmode === 'any') {
+      this.goTo(p, br, dt, (i, j, k) => j >= DECK_J, 'guardAny');
+      if (br.noPath) { br.gmode = 'patrol'; br.path = null; br.wander = (br.wander || 0) + 1; }
+      return;
+    }
+    const side = br.wander % 2 ? 1 : -1, from = br.patrolFrom ??= p.pos.x;
+    const done = this.goTo(p, br, dt, (i, j, k) => (g.colX(i) - from) * side > 2.5, 'patrol' + br.wander);
+    if (done || br.noPath) { br.wander++; br.patrolFrom = null; br.path = null; br.noPath = false; }
   }
 
   // ---------- guns ----------
@@ -581,8 +617,9 @@ export class BotDirector {
     const qw = q.ship.toWorld(V().set(q.pos.x, q.pos.y + 1.1, q.pos.z));
     const dist = qw.distanceTo(eye);
     // pick the right gun for the range
-    const want = dist < 12 && p.primary === 'blunderbuss' ? 1 : dist > 16 && p.primary === 'musket' ? 1 : p.primary === 'blunderbuss' && dist >= 12 ? 2 : 1;
-    if ((want === 1) !== (p.slot === 'primary')) p.input.slot = want;
+    // right up close the cutlass is quickest
+    const want = dist < 2.1 ? 3 : dist < 12 && p.primary === 'blunderbuss' ? 1 : dist > 16 && p.primary === 'musket' ? 1 : p.primary === 'blunderbuss' && dist >= 12 ? 2 : 1;
+    if (C.SLOTS.indexOf(p.slot) + 1 !== want) p.input.slot = want;
     p.input.aim = dist > 10;
     const dl = p.ship.dirToLocal(V().subVectors(qw, eye).normalize());
     const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1));
