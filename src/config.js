@@ -84,7 +84,7 @@ export const OUT_AT = 0.10;         // a ship at 10% health or less is out
 export const MATCH_TIME = 10 * 60;
 
 export const DIFFICULTY = {
-  easy:   { aimErr: 0.08, aimSpeed: 0.9, think: 1.3, gunErr: 0.07, react: 1.0, raid: 0.4 },
+  easy:   { aimErr: 0.12, aimSpeed: 0.7, think: 1.6, gunErr: 0.1, react: 1.4, raid: 0.3 },
   normal: { aimErr: 0.045, aimSpeed: 1.4, think: 0.8, gunErr: 0.04, react: 0.6, raid: 0.7 },
   hard:   { aimErr: 0.025, aimSpeed: 2.1, think: 0.4, gunErr: 0.022, react: 0.35, raid: 1 },
 };
