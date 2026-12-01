@@ -36,6 +36,7 @@ export function encodeSnap(m, cache, full = false) {
       if (!full) c.pv = s.plankVersion;
     }
     o.g = s.gear.map(x => x.broken ? -1 : Math.max(0, Math.round(x.hp)));
+    o.bs = s.barrels.map(b => b.stock);
     o.c = []; for (const cn of s.cannons) o.c.push(r3(cn.yaw), r3(cn.pitch), r2(cn.reload), cn.manner ? cn.manner.id : -1);
     const pc = s.pcannon;
     o.pc = [r3(pc.yaw), r3(pc.pitch), r2(pc.cooldown), pc.occupant ? pc.occupant.id : -1];
@@ -110,6 +111,7 @@ export function applySnap(m, snap, localId) {
       s.plankVersion = o.pv;
     }
     o.g.forEach((hp, n) => { const x = s.gear[n]; if (!x) return; x.broken = hp < 0; x.hp = Math.max(0, hp); });
+    if (o.bs) o.bs.forEach((v, n) => { if (s.barrels[n]) s.barrels[n].stock = v; });
     s.cannons.forEach((cn, n) => {
       const j = n * 4, manner = o.c[j + 3] >= 0 ? m.pirates[o.c[j + 3]] : null;
       if (o.c[j + 2] > cn.reload + 1) cn.recoil = 1;

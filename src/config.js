@@ -10,8 +10,8 @@ export const SHIP_BASE_Y = 0.0;     // the flat bottom sits right on the water
 export const LAYOUTS = {
   // dmg / reload: fewer cannons per ship hit harder and reload faster, so big games still end
   2: { crew: 6, cannons: 4, nx: 44, nz: 16, radius: 17, dmg: 6.5, reload: 7 },
-  4: { crew: 3, cannons: 2, nx: 34, nz: 14, radius: 21, dmg: 8, reload: 6 },
-  6: { crew: 2, cannons: 1, nx: 30, nz: 12, radius: 24, dmg: 10, reload: 5 },
+  4: { crew: 3, cannons: 2, nx: 34, nz: 14, radius: 21, dmg: 10, reload: 5.5, blast: 2.6 },
+  6: { crew: 2, cannons: 2, nx: 30, nz: 12, radius: 24, dmg: 11, reload: 4.5, blast: 3.1 },
 };
 
 export const SHIP_COLORS = ['#2f6fe0', '#d8382f', '#2fae4e', '#e6b422', '#8f4fd8', '#ee7a1c'];
@@ -76,11 +76,14 @@ export const HOOKS_PER_GAME = 2, ZIP_SPEED = 11, ROPE_CUT_RANGE = 2.4;
 export const PLANK = { len: 1.6, thick: 0.12, wide: 0.5 };
 export const PLANK_CARRY = 4, PLANK_GRAB = 2, PLANK_REACH = 3.6;
 export const REPAIR_AT = 0.6;       // a block at or below this much health (cracked) can be fixed with one plank
+export const REPAIR_TO = 0.8;       // ...which brings it back to this much of its health, not all of it
+export const BARREL_STOCK = 10, BARREL_REFILL = 8;   // planks a barrel holds, and seconds to get one back
 export const PLANK_WORTH = 3;       // a plank counts as this many blocks of ship health
 export const MAX_PLANKS = 160;      // per ship
 
 // ---- winning ----
 export const OUT_AT = 0.10;         // a ship at 10% health or less is out
+export const SINK_TO = 0.35;        // after nightfall that line creeps up to this by the time limit: battered ships start to sink
 export const MATCH_TIME = 10 * 60;
 
 export const DIFFICULTY = {

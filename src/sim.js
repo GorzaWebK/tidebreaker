@@ -72,7 +72,7 @@ export class Ship {
       this.pcannon.mouth = V();
     }
     // plank barrels in the hold
-    this.barrels = s.barrels.map(({ i, k }) => add({ kind: 'barrel', i, hp: C.GEAR_HP.barrel, r: 0.4, h: 1.0, pos: V().set(g.colX(i), CELL, g.colZ(k)), floor: floorCells(i, i, k, k, 0) }));
+    this.barrels = s.barrels.map(({ i, k }) => add({ kind: 'barrel', i, hp: C.GEAR_HP.barrel, stock: C.BARREL_STOCK, refill: 0, r: 0.4, h: 1.0, pos: V().set(g.colX(i), CELL, g.colZ(k)), floor: floorCells(i, i, k, k, 0) }));
     // weapon rack on deck
     {
       const { i, k } = s.rack, j = g.floorLayer(i);
@@ -241,6 +241,12 @@ export class Match {
     if (this.state === 'play' && !this.endless) this.checkWin();
   }
 
+  // the health a ship is out at: 10% all match, then after nightfall it rises towards SINK_TO
+  sinkAt() {
+    const f = Math.max(0, Math.min(1, (this.time - C.NIGHT_AT) / (C.MATCH_TIME - C.NIGHT_AT)));
+    return this.endless ? C.OUT_AT : C.OUT_AT + (C.SINK_TO - C.OUT_AT) * f;
+  }
+
   emptySeat(p) {
     p.absent = true; p.alive = false; p.out = true; p.respawnT = Infinity;
     p.manning = p.inPC = p.inNest = null; p.flying = false;
@@ -260,6 +266,7 @@ export class Match {
       if (fadingOut && w.amount <= 0) { this.emit({ type: 'weather', kind: 'clear', was: w.kind }); w.kind = 'clear'; w.next = this.time + rnd(...C.WEATHER_GAP); }
     }
     this.night = Math.max(0, Math.min(1, (this.time - C.NIGHT_AT) / C.NIGHT_FADE));
+    if (this.time >= C.NIGHT_AT && !this.nightCalled) { this.nightCalled = true; this.emit({ type: 'nightfall' }); }
   }
   // how far you can see, 1 on a clear day: bots use it so fog and night hide you from them too
   visibility() {
@@ -333,11 +340,17 @@ export class Match {
 
   // ======================= ships =======================
   updateShip(s, dt) {
+    for (const b of s.barrels) {
+      if (b.stock >= C.BARREL_STOCK) { b.refill = 0; continue; }
+      if (this.state === 'warmup') { b.stock = C.BARREL_STOCK; continue; }
+      b.refill += dt;
+      if (b.refill >= C.BARREL_REFILL) { b.refill = 0; b.stock++; }
+    }
     s.healthT -= dt;
     if (s.healthT <= 0) {
       s.healthT = 0.25;
       s.updateHealth();
-      if (!s.out && this.state === 'play' && s.health <= C.OUT_AT) this.knockOutShip(s, 'wrecked');
+      if (!s.out && this.state === 'play' && s.health <= this.sinkAt()) this.knockOutShip(s, 'wrecked');
     }
     if (s.out) {
       s.outT += dt;
@@ -534,7 +547,8 @@ export class Match {
         t.occupant = p; p.inPC = t; t.yaw = 0; t.pitch = 0.6; this.emit({ type: 'enterPC', id: p.id }); break;
       case 'barrel':
         if (p.planks >= C.PLANK_CARRY) break;
-        p.planks = Math.min(C.PLANK_CARRY, p.planks + C.PLANK_GRAB); this.emit({ type: 'grab', id: p.id, pos: s.toWorld(t.pos) }); break;
+        if (t.stock <= 0) { this.emit({ type: 'denied', id: p.id, why: 'empty' }); break; }
+        { const n = Math.min(C.PLANK_GRAB, C.PLANK_CARRY - p.planks, t.stock); t.stock -= n; p.planks += n; } this.emit({ type: 'grab', id: p.id, pos: s.toWorld(t.pos) }); break;
       case 'rack':
         p.primary = p.primary === 'musket' ? 'blunderbuss' : 'musket'; p.slot = 'primary';
         this.emit({ type: 'rack', id: p.id, gun: p.primary }); break;
@@ -636,7 +650,7 @@ export class Match {
     if (gh.repair != null) {
       const g = gh.ship.grid, n = gh.repair;
       if (!g.hp[n]) return false;
-      g.hp[n] = g.maxHp(n); g.version++;
+      g.hp[n] = Math.max(g.hp[n], Math.round(g.maxHp(n) * C.REPAIR_TO)); g.version++;
       p.planks--;
       if (gh.ship === p.home) p.stats.planks++;
       this.emit({ type: 'repair', id: p.id, pos: gh.ship.toWorld(gh.c) });
@@ -1000,7 +1014,8 @@ export class Match {
   // ======================= cannons =======================
   fireCannon(p, c) {
     if (c.reload > 0 || c.broken) return;
-    c.reload = this.layout.reload; c.recoil = 1;
+    // once night falls the gun crews go all out: cannons reload twice as fast, so the match finds a winner
+    c.reload = this.layout.reload * (this.time >= C.NIGHT_AT ? 0.5 : 1); c.recoil = 1;
     const s = c.ship;
     const dl = V().set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
     const m = s.toWorld(V().copy(dl).multiplyScalar(1.35).add(c.pivot));
@@ -1269,8 +1284,9 @@ export class Match {
     const lp = hit.local, shooter = ball.owner;
     if (shooter && shooter.home !== s) shooter.stats.hits++;
     if (hit.keg) { this.explodeKeg(hit.keg, shooter); }
-    const broken = this.blast(s, lp, C.BLAST_SOFT, shooter, this.layout.dmg);
-    this.removePlanks(s, lp, C.BLAST_SOFT * 0.9);
+    const rad = this.layout.blast || C.BLAST_SOFT;
+    const broken = this.blast(s, lp, rad, shooter, this.layout.dmg);
+    this.removePlanks(s, lp, rad * 0.9);
     for (const g of s.gear) {
       if (g.broken) continue;
       let dmg = 0;

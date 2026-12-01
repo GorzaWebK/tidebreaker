@@ -193,7 +193,7 @@ export class BotDirector {
       }
       rest.push(p);
     }
-    const holes = s.health < 0.97 && s.barrels.some(b => !b.broken);
+    const holes = s.health < 0.97 && s.barrels.some(b => !b.broken && b.stock > 0);
     const kegReady = s.keg.state === 'stored' || (s.keg.state === 'placed' && s.keg.ship === s);
     const pcReady = !s.pcannon.broken && s.pcannon.cooldown < 3;
     let raidSent = raiders.length > 0;
@@ -350,8 +350,8 @@ export class BotDirector {
     if (p.ship !== s) { br.set('board'); return; }
     if (p.manning || p.inPC) { this.press(p, br); return; }
     if (p.planks === 0) {
-      const barrels = s.barrels.filter(b => !b.broken);
-      if (!barrels.length) { br.ban.repair = m.time + 30; br.set('guard'); return; }
+      const barrels = s.barrels.filter(b => !b.broken && b.stock > 0);
+      if (!barrels.length) { br.ban.repair = m.time + 10; br.set('guard'); return; }
       barrels.sort((a, c) => a.pos.distanceTo(p.pos) - c.pos.distanceTo(p.pos));
       if (br.noPath && br.pathKey && br.pathKey.startsWith('barrel') && barrels.length > 1 && m.time - (br.flipAt || 0) > 2) { br.barrelFlip = !br.barrelFlip; br.flipAt = m.time; br.path = null; }
       const b = barrels[br.barrelFlip && barrels.length > 1 ? 1 : 0];

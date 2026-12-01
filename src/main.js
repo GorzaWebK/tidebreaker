@@ -880,7 +880,7 @@ class Game {
         case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
         case 'repair': audio.knock(e.pos); fx.dust(e.pos); if (p && e.id === p.id) this.toast('Patched up!'); break;
         case 'rack': if (p && e.id === p.id) this.toast(`Picked up the ${C.GUNS[e.gun].name}`); break;
-        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : e.why === 'hooks' ? "You've used both grappling hooks this game" : 'The player cannon is still cooling down'); break;
+        case 'denied': if (p && e.id === p.id) this.toast(e.why === 'nest' ? "Someone's already in the crow's nest" : e.why === 'hooks' ? "You've used both grappling hooks this game" : e.why === 'empty' ? 'That barrel is empty. It refills slowly' : 'The player cannon is still cooling down'); break;
         case 'shipOut': this.addFeed(`<b>${m.ships[e.ship].name} is out!</b>`); audio.bell(2); if (p && e.ship === p.home.id) this.toast(e.why === 'wrecked' ? 'Your ship is wrecked!' : 'Your crew is out!'); break;
         case 'start': audio.bell(3); this.big('Fire!', 1.2); break;
         case 'lastPirate': {
@@ -901,6 +901,7 @@ class Game {
           q.saidLine = C.CHAT[e.n]; q.saidUntil = m.t + 3;
           break;
         }
+        case 'nightfall': this.addFeed('<b>Night falls: cannons reload twice as fast, and battered ships start to sink!</b>'); this.toast('Night falls! Cannons reload twice as fast, and battered ships start to sink'); audio.bell(1); break;
         case 'weather':
           if (e.kind === 'fog') this.toast('A thick fog is rolling in…');
           else if (e.kind === 'rain') this.toast('Rain! Here comes a squall.');
@@ -989,6 +990,8 @@ class Game {
       el.classList.toggle('out', s.out);
       el.querySelector('.pct').textContent = s.out ? 'OUT' : Math.round(s.health * 100) + '%';
       el.querySelector('.hb i').style.width = (s.health * 100) + '%';
+      const sink = m.sinkAt(), line = el.querySelector('.hb b') || el.querySelector('.hb').appendChild(document.createElement('b'));
+      line.style.left = (sink * 100) + '%'; line.style.display = sink > C.OUT_AT + 0.005 && !s.out ? '' : 'none';
       const left = s.intactPlatforms().length;
       el.querySelector('.plats').innerHTML = [0, 1, 2, 3].map(i => `<span class="plat${i < left ? '' : ' gone'}"></span>`).join('') + (m.n === 2 ? `<span style="margin-left:6px">${left} respawn${left === 1 ? '' : 's'} left</span>` : '');
     }
@@ -1082,7 +1085,7 @@ class Game {
     const lines = {
       cannon: () => '<kbd>E</kbd> man the cannon',
       pcannon: () => t.cooldown > 0 ? `Player cannon cooling down (${Math.ceil(t.cooldown)}s)` : '<kbd>E</kbd> climb into the player cannon',
-      barrel: () => p.planks >= C.PLANK_CARRY ? 'Your arms are full of planks' : '<kbd>E</kbd> grab 2 planks',
+      barrel: () => p.planks >= C.PLANK_CARRY ? 'Your arms are full of planks' : t.stock <= 0 ? 'Empty: it refills slowly' : `<kbd>E</kbd> grab planks (${t.stock} left)`,
       rack: () => `<kbd>E</kbd> swap to the ${C.GUNS[p.primary === 'musket' ? 'blunderbuss' : 'musket'].name}`,
       mast: () => "<kbd>E</kbd> climb the crow's nest",
       keg: () => t.home === p.home ? '<kbd>E</kbd> pick up your keg' : `<kbd>E</kbd> pick up ${t.home.name}'s keg`,
