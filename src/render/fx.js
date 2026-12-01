@@ -241,7 +241,7 @@ export class Fx {
       g.position.copy(b.pos);
       const flick = 0.7 + Math.random() * 0.6 + (b.fuse < 0.8 ? 0.6 : 0);
       g.userData.spark.scale.setScalar(flick);
-      if (Math.random() < dt * 20) this.puff(g.userData.spark.getWorldPosition(new THREE.Vector3()), { size: 0.05, grow: 2, life: 0.4, color: 0xcfcfcf, opacity: 0.6, vel: new THREE.Vector3(0, 0.6, 0), grav: 0 });
+      if (Math.random() < dt * 8) this.puff(g.userData.spark.getWorldPosition(new THREE.Vector3()), { size: 0.03, grow: 1.5, life: 0.3, color: 0xcfcfcf, opacity: 0.6, vel: new THREE.Vector3(0, 0.6, 0), grav: 0 });
     });
     // chain shot is two balls on a chain, drawn as a spinning stretched ball; shock shot glows blue
     const now = performance.now() / 1000;
