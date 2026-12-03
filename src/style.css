@@ -233,7 +233,8 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; margin-right: 3px;
 /* ---------- tutorial checklist ---------- */
 #tut { position: absolute; left: 18px; top: 128px; width: 300px; padding: 12px 18px 14px; z-index: 4; pointer-events: auto; }
 #tut h3 { margin: 0 0 4px; font: 400 26px 'Pirata One', serif; }
-#tut ol { margin: 0 0 8px; padding-left: 22px; font: 600 16px 'Barlow Condensed', sans-serif; line-height: 1.35; }
+#tut ol { margin: 0 0 8px; padding-left: 22px; font: 600 15px 'Barlow Condensed', sans-serif; line-height: 1.25; }
+@media (max-height: 720px) { #tut { top: 116px; } #tut ol { font-size: 14px; line-height: 1.1; } #tut h3 { font-size: 22px; } }
 #tut li { opacity: 0.55; }
 #tut li.now { opacity: 1; font-weight: 700; }
 #tut li.done { opacity: 0.6; text-decoration: line-through; }

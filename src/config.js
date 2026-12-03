@@ -107,7 +107,7 @@ export const MAX_PLANKS = 160;      // per ship
 
 // ---- winning ----
 export const OUT_AT = 0.10;         // a ship at 10% health or less is out
-export const SINK_TO = 0.35;        // after nightfall that line creeps up to this by the time limit: battered ships start to sink
+export const SINK_TO = 0.45;        // after nightfall that line creeps up to this by the time limit: battered ships start to sink
 export const MATCH_TIME = 10 * 60;
 
 export const DIFFICULTY = {

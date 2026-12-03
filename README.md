@@ -26,7 +26,7 @@ Part of Brain Break Lab. Computer only (keyboard and mouse).
 - Friendly fire: guns, cutlasses, cannonballs and bombs never hurt your own side. Kegs hurt everyone near them.
 - Each match starts with a 20 second warm-up (no reloads, nothing counts).
 - A ship at 10% health is out. Knock out a whole crew and that ship is out too.
-- At 8 minutes night falls: cannons reload twice as fast, and the line a ship sinks at creeps up to 35% by the end.
+- At 8 minutes night falls: cannons reload twice as fast, and the line a ship sinks at creeps up to 45% by the end.
 - A plank fixes a cracked block to 80%. Plank barrels hold 10 planks and get one back every 8 seconds.
 - You come back on a respawn platform after 3 seconds. Each ship has four. Smash them all and that crew stays out.
 - Touching the water knocks you out.

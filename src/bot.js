@@ -120,6 +120,8 @@ export class BotDirector {
       if (!p.alive || (m.state !== 'play' && m.state !== 'warmup') || p.flying) { if (p.brain) p.brain.path = null; continue; }
       const br = p.brain || (p.brain = new Brain());
       br.useCool -= dt;
+      if (p.zip || p.zipping) continue;                 // riding a rope: nothing to do till the other end
+      if (!p.manning && !p.inPC && !p.keg && this.cutRope(p, br, dt)) continue;
       // shoot back at anyone close who's an enemy, unless busy on a gun or carrying the keg
       // only snipers stay up the mast
       if (p.inNest && br.role !== 'snipe') { this.press(p, br); continue; }
@@ -134,6 +136,7 @@ export class BotDirector {
         case 'defuse': this.defuser(p, br, dt); break;
         case 'board': this.boarder(p, br, dt, diff); break;
         case 'snipe': this.sniper(p, br, dt); break;
+        case 'zip': this.zipper(p, br, dt); break;
         default: this.guard(p, br, dt, diff);
       }
       this.watchdog(p, br, dt);
@@ -213,6 +216,14 @@ export class BotDirector {
       }
       if (holes && p.brain.role !== 'raid' && !p.brain.banned('repair', now)) { p.brain.set('repair'); continue; }
       if (p.brain.role === 'raid' && (kegReady || p.brain.assault)) continue;
+      if (p.brain.role === 'zip') continue;
+      // now and then a spare hand shoots a grappling hook across and zips over to fight on their deck
+      if (p.hooks > 0 && m.state === 'play' && !m.endless && m.time > 40 && now > (s.botZipAt ?? 0) && !p.brain.banned('zip', now) && Math.random() < 0.25) {
+        s.botZipAt = now + 50 + Math.random() * 50;
+        const targets = m.ships.filter(x => !m.friends(x, s) && !x.out);
+        p.brain.zipShip = targets.sort((a, b) => a.pos.distanceTo(s.pos) - b.pos.distanceTo(s.pos))[0] || null;
+        if (p.brain.zipShip) { p.brain.zipTries = 0; p.brain.zipT = 0; p.brain.set('zip'); continue; }
+      }
       // no cannons left to man and nothing to patch: fly across and fight on their deck instead of standing about
       if (!guns.length && pcReady && !assaultSent && m.time > 15) {
         const targets = m.ships.filter(x => !m.friends(x, s) && !x.out);
@@ -221,6 +232,62 @@ export class BotDirector {
       }
       p.brain.assault = false; p.brain.set('guard');
     }
+  }
+
+  // ---------- grappling hook ----------
+  // shoot a hook at the nearest enemy ship from the open deck, then ride the rope across
+  zipper(p, br, dt) {
+    const m = this.match, s = p.ship, ens = br.zipShip;
+    br.zipT += dt;
+    const giveUp = () => { br.ban.zip = m.time + 60; br.set('guard'); };
+    if (!ens || ens.out || p.ship !== p.home || br.zipT > 25) return giveUp();
+    // our rope already up? walk onto its end here and press E
+    const rope = m.ropes.find(r => r.owner === p.id && r.b.ship === s);
+    if (rope) {
+      const d = Math.hypot(rope.b.stand.x - p.pos.x, rope.b.stand.z - p.pos.z);
+      if (d > 1.2) { const g = s.grid; this.goTo(p, br, dt, (i, j, k) => Math.hypot(g.colX(i) - rope.b.stand.x, g.colZ(k) - rope.b.stand.z) < 1, 'ropeEnd' + rope.id); }
+      else this.press(p, br);
+      return;
+    }
+    if (p.hooks <= 0 || br.zipTries >= 2) return giveUp();
+    // get up onto the top deck on the side facing them
+    const g = s.grid, side = s.toLocal(ens.pos, V()).z > 0 ? 1 : -1;
+    const onTop = p.pos.y >= (C.DECK_J + 1) * C.CELL - 0.1 && p.pos.z * side > 0.5;
+    if (!onTop) { this.goTo(p, br, dt, (i, j, k) => j === C.DECK_J && (g.colZ(k)) * side > 1 && Math.abs(g.colX(i)) < g.nx * C.CELL * 0.3, 'zipSpot' + side); return; }
+    // aim at the middle of their deck, on the near side
+    const nearSide = ens.toLocal(s.pos, V()).z > 0 ? 1 : -1;
+    const tgt = ens.toWorld(V().set(0, (C.DECK_J + 1) * C.CELL + 0.3, nearSide * ens.grid.nz * C.CELL * 0.2));
+    const eye = m.eyeWorld(p), dl = s.dirToLocal(V().subVectors(tgt, eye).normalize());
+    const yaw = Math.atan2(dl.x, dl.z), pitch = Math.asin(THREE.MathUtils.clamp(dl.y, -1, 1));
+    this.face(p, yaw, dt, 6);
+    p.pitch += THREE.MathUtils.clamp(pitch - p.pitch, -dt * 3, dt * 3);
+    if (p.slot !== 'hook') { p.input.slot = 4; return; }
+    let dy = yaw - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    if (Math.abs(dy) < 0.04 && Math.abs(pitch - p.pitch) < 0.04 && p.reload.hook <= 0) { p.input.fire = true; br.zipTries++; }
+  }
+
+  // an enemy rope ends near us: draw the cutlass and cut it
+  cutRope(p, br, dt) {
+    const m = this.match;
+    for (const r of m.ropes) {
+      const owner = m.pirates[r.owner];
+      if (owner && m.friends(owner, p)) continue;
+      for (const e of [r.a, r.b]) {
+        if (e.ship !== p.ship) continue;
+        const d = Math.hypot(e.stand.x - p.pos.x, e.stand.z - p.pos.z);
+        if (d > 7 || Math.abs(e.stand.y - p.pos.y) > 1.6) continue;
+        if (d > C.ROPE_CUT_RANGE - 0.6) {
+          const g = p.ship.grid;
+          this.goTo(p, br, dt, (i, j, k) => Math.hypot(g.colX(i) - e.stand.x, g.colZ(k) - e.stand.z) < 1.2, 'cut' + r.id);
+          return true;
+        }
+        if (p.slot !== 'cutlass') { p.input.slot = 3; return true; }
+        this.face(p, Math.atan2(e.stand.x - p.pos.x, e.stand.z - p.pos.z), dt, 9);
+        p.input.fire = true;
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---------- moving ----------
