@@ -45,6 +45,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await guest.mouse.move(640, 360); await guest.mouse.down(); await sleep(400); await guest.mouse.up();
   await sleep(1500);
   console.log('host counts guest shots', shots0, '->', await host.evaluate(id => __tb.game.match.pirates[id].stats.shots, gid));
+  console.log('guest sees own reload', await guest.evaluate(() => { const p = __tb.game.local; return Object.entries(p.reload).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ') || 'none'; }));
   // guest walks up to a cannon, mans it and fires
   // the host refuses teleports from guests, so move the guest from the host's side (a tp bump makes the guest snap there)
   await host.evaluate(id => { const m = __tb.game.match, p = m.pirates[id], c = p.home.cannons.find(x => !x.manner && !x.broken) || p.home.cannons[0]; p.ship = p.home; p.pos.set(c.pos.x, c.pos.y + 0.01, c.pos.z - 1.1); p.vel.set(0, 0, 0); p.tp++; }, gid);
