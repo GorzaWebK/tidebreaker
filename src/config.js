@@ -23,7 +23,7 @@ export const MEGA = {
 // respawn platforms can't be smashed. mega: classic with mega ships
 export const MODES = ['classic', 'deathmatch', 'mega'];
 export const MODE_NAMES = { classic: 'Classic', deathmatch: 'Deathmatch', mega: 'Mega ships' };
-export const DM_TARGET = { 2: 35, 4: 22, 6: 18 };     // knockouts a crew needs (a fleet needs half as many again)
+export const DM_TARGET = { 2: 25, 4: 20, 6: 18 };     // knockouts a crew needs (a fleet needs half as many again)
 export function layoutFor(ships, mode) { return (mode === 'mega' && MEGA[ships]) || LAYOUTS[ships]; }
 
 export const SHIP_COLORS = ['#2f6fe0', '#d8382f', '#2fae4e', '#e6b422', '#8f4fd8', '#ee7a1c'];

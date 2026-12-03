@@ -284,6 +284,8 @@ function renderLobby(st) {
   $('lobbyTeams').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === (st.teams ? 'on' : 'off')); b.disabled = st.ships === 2 && b.dataset.v === 'on'; });
   $('lobbyShips').querySelector('[data-v="6"]').disabled = st.mode === 'mega';
   $('lobbyHint').innerHTML += `<br>${modeLine(st.ships, st.mode || 'classic', !!st.teams)}`;
+  // crews in even rows: 2 or 4 across, 6 as two rows of 3 (in team games, one fleet per row)
+  $('lobbyShipsList').style.gridTemplateColumns = `repeat(${st.ships === 6 ? 3 : st.ships}, 1fr)`;
   $('lobbyShipsList').innerHTML = Array.from({ length: st.ships }, (_, s) => {
     const crew = st.players.filter(p => p.ship === s);
     const mine = crew.some(p => p.you || (isHost && p.host));
