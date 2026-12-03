@@ -16,7 +16,7 @@ export const ONLINE_CONFIG = {
 };
 
 // Bumped whenever the online messages change, so old and new versions never meet in a game.
-export const NET_VERSION = 'tb1';
+export const NET_VERSION = 'tb2';   // bump when the messages change, so old and new copies of the game don't meet
 
 // Relay (TURN) server for players whose networks won't let browsers talk directly:
 // school and college wifi, some home routers and phone networks. PeerJS's own free relay

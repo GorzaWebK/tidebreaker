@@ -8,7 +8,7 @@ export const SHIP_BASE_Y = 0.0;     // the flat bottom sits right on the water
 // ---- match sizes: ships in a ring, side-on to the middle ----
 // nx/nz: ship size in blocks. Smaller ships when there are more of them.
 export const LAYOUTS = {
-  // dmg / reload: fewer cannons per ship hit harder and reload faster, so big games still end
+  // dmg / reload / blast: bigger games hit harder, reload faster and blast wider, so they still end
   2: { crew: 6, cannons: 4, nx: 44, nz: 16, radius: 17, dmg: 6.5, reload: 7 },
   4: { crew: 3, cannons: 2, nx: 34, nz: 14, radius: 21, dmg: 10, reload: 5.5, blast: 2.6 },
   6: { crew: 2, cannons: 2, nx: 30, nz: 12, radius: 24, dmg: 11, reload: 4.5, blast: 3.1 },
@@ -37,7 +37,7 @@ export const CANNON_SPEED = 34;
 export const GRAVITY_BALL = 12;
 export const YAW_LIMIT = 1.2;
 export const PITCH_MIN = -0.14, PITCH_MAX = 0.6;
-export const BLAST_SOFT = 2.1;      // blocks this close take 1 damage
+export const BLAST_SOFT = 2.1;      // blocks this close to a cannonball hit take damage (bigger games set their own)
 export const BLAST_PUSH = 2.8;      // pirates this close get knocked back
 export const BLAST_PUSH_SPEED = 10;
 export const GEAR_BLAST = 1.1;      // gear this close to a cannonball impact is hit
@@ -70,11 +70,11 @@ export const PIRATE_R = 0.3, PIRATE_H = 1.7, EYE = 1.55;
 export const WALK = 4.4, JUMP = 5.6, GRAVITY = 18;
 // quick chat: ready-made lines only (no typing), so it's safe for everyone
 export const CHAT = ['Keg incoming!', 'Need planks!', 'Help!', 'On my way!', 'Boarders on deck!', 'Man the cannons!', 'Nice shot!', 'Thanks!'];
-export const WARMUP = 20;
+export const WARMUP = 20;                               // seconds of free-for-all fun before a match (nothing counts)
 // weather: mostly sunny; now and then fog or rain rolls in for a spell, then clears.
 // Night falls if a match goes past NIGHT_AT seconds.
 export const WEATHER_FIRST = 70, WEATHER_GAP = [80, 150], WEATHER_LAST = [30, 50], WEATHER_FADE = 7;
-export const NIGHT_AT = 480, NIGHT_FADE = 30;                                 // seconds of free-for-all fun before a match (nothing counts)
+export const NIGHT_AT = 480, NIGHT_FADE = 30;           // night falls at 8 minutes, fading in over 30 seconds
 export const SPRINT = 1.5, CROUCH_SPEED = 0.5;          // hold Shift to run, C to crouch
 export const CROUCH_H = 1.15, CROUCH_EYE = 1.0;          // a crouching pirate's height and eye level
 export const RESPAWN = 3;

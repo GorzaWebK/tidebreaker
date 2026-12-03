@@ -56,7 +56,13 @@ export class Rooms {
   }
 
   // public games with room for one more, newest first
-  joinable() { return this.list.filter(r => r.v === NET_VERSION && !r.mine && r.n < r.max).sort((a, b) => b.n - a.n); }
+  // the mode rides in the version tag ('tb2', 'tb2:deathmatch', 'tb2:mega:t' for teams), since the room
+  // rules only allow a fixed set of fields. Plain every-ship-for-itself games come first, then fullest
+  joinable() {
+    return this.list.filter(r => typeof r.v === 'string' && r.v.split(':')[0] === NET_VERSION && !r.mine && r.n < r.max)
+      .map(r => { const [, mode = 'classic', t] = r.v.split(':'); return { ...r, mode, teams: t === 't' }; })
+      .sort((a, b) => ((a.mode !== 'classic' || a.teams) - (b.mode !== 'classic' || b.teams)) || b.n - a.n);
+  }
 
   // list (or update) our own public game; null takes it down
   async setRoom(info) {
@@ -68,7 +74,8 @@ export class Rooms {
       this.mine = null;
       return;
     }
-    this.mine = { code: info.code, host: clean(info.host) || 'Pirate', ships: info.ships, n: info.n | 0, max: info.max | 0, state: info.state };
+    const tag = [NET_VERSION, info.mode && info.mode !== 'classic' ? info.mode : (info.teams ? 'classic' : ''), info.teams ? 't' : ''].filter(Boolean).join(':');
+    this.mine = { code: info.code, host: clean(info.host) || 'Pirate', ships: info.ships, n: info.n | 0, max: info.max | 0, state: info.state, tag };
     if (!this.beat) this.beat = setInterval(() => this.put(), BEAT_MS);
     await this.put();
   }
@@ -81,7 +88,8 @@ export class Rooms {
     this.lastPut = Date.now();
     try {
       await D.onDisconnect(ref).remove();
-      await D.set(ref, { uid: this.uid, ...this.mine, v: NET_VERSION, at: D.serverTimestamp() });
+      const { tag, ...room } = this.mine;
+      await D.set(ref, { uid: this.uid, ...room, v: tag, at: D.serverTimestamp() });
     } catch (e) { console.warn('Could not list the game:', e && e.message); }
   }
 }

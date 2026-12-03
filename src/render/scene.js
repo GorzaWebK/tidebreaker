@@ -10,7 +10,7 @@ export function createScene(quality) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = quality !== 'low';
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   const SKY_TOP = new THREE.Color('#3a86d4'), SKY_HORIZON = new THREE.Color('#d6ecf5');

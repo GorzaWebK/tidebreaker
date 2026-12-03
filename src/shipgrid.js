@@ -175,11 +175,6 @@ export class ShipGrid {
     return loose;
   }
 
-  intactCount() {
-    let c = 0;
-    for (const n of this.cells) if (this.hp[n] > 0 && this.counts(n)) c++;
-    return c;
-  }
   // health left in all the blocks that count (cracked blocks count for less)
   hpSum() {
     let c = 0;

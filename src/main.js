@@ -191,7 +191,7 @@ async function hostOnline(opts, autoStart) {
   catch (e) {
     if (net !== h) return;
     net = null;
-    notice("Couldn't go online", `${e.message} You can still play against bots.`, [['Back', () => show('home')], ['Practice', () => startGame({ ships: opts.ships, difficulty: opts.difficulty }), true]]);
+    notice("Couldn't go online", `${e.message} You can still play against bots.`, [['Back', () => show('home')], ['Practice', () => startGame({ ships: opts.ships, difficulty: opts.difficulty, noBots: opts.noBots, mode: opts.mode, teams: opts.teams }), true]]);
     return;
   }
   if (net !== h) { h.close(); return; }
@@ -254,7 +254,8 @@ async function quickPlay() {
   if (cancelled) return;
   if (listed) {
     for (const r of rooms.joinable().slice(0, 3)) {
-      $('soonText').innerHTML = `Joining ${r.host}'s game…`;
+      // the room list is public data: never put its text in as HTML
+      $('soonText').textContent = `Joining ${String(r.host).slice(0, 16)}'s game (${C.MODE_NAMES[r.mode] || 'Classic'}${r.teams ? ', two fleets' : ''})…`;
       const ok = await connectTo(r.code);
       if (cancelled) { leaveOnline(); return; }
       if (ok.ok) return;
@@ -608,6 +609,7 @@ class Game {
     this.animals = new ShipAnimals(match, this.root);
     this.local = match.pirates.find(p => p.isLocal) || null;
     this.paused = false; this.acc = 0; this.shake = 0; this.feed = []; this.hudT = 0; this.resultsShown = false;
+    $('feed').innerHTML = '';   // the last match's lines don't follow you in
     this.noLock = !this.local;
     this.spectateT = 0;
     // first-person hands
@@ -921,7 +923,7 @@ class Game {
         case 'kegLost': this.addFeed(`${m.ships[e.ship].name}'s keg sank`); break;
         case 'launch': fx.muzzle(e.pos, e.dir); audio.boom(e.pos); if (p && e.id !== p.id) this.addFeed(`${name(e.id)} launched across!`); break;
         case 'land': if (p && e.id === p.id) this.toast(`Landed on ${m.ships[e.ship].name}!`); break;
-        case 'gearBroken': fx.impact(e.pos); if (e.kind === 'platform' && p && e.ship === p.home.id) this.toast('A respawn platform is smashed!'); if (e.kind === 'pcannon' || e.kind === 'rack' || e.kind === 'mast') this.addFeed(`${m.ships[e.ship].name} lost their ${{ pcannon: 'player cannon', rack: 'weapon rack', mast: "crow's nest" }[e.kind]}`); break;
+        case 'gearBroken': fx.impact(e.pos); if (e.kind === 'platform' && p && e.ship === p.home.id) this.toast('A respawn platform is smashed!'); if (e.kind === 'pcannon' || e.kind === 'rack' || e.kind === 'mast') this.addFeed(`${m.ships[e.ship].name} lost their ${{ pcannon: 'player cannon', rack: 'weapon rack', mast: e.n === 0 ? "crow's nest" : 'back mast' }[e.kind]}`); break;
         case 'grab': audio.knock(e.pos); break;
         case 'plank': audio.knock(e.pos); fx.dust(e.pos); break;
         case 'repair': audio.knock(e.pos); fx.dust(e.pos); if (p && e.id === p.id) this.toast('Patched up!'); break;
@@ -953,7 +955,6 @@ class Game {
           if (!q) break;
           this.addFeed(`<span style="color:${this.colors[q.home.id]}">${q.name}:</span> ${C.CHAT[e.n]}`);
           audio.click();
-          q.saidLine = C.CHAT[e.n]; q.saidUntil = m.t + 3;
           break;
         }
         case 'bombThrow': audio.whoosh(e.pos); break;
@@ -1080,7 +1081,7 @@ class Game {
       el.querySelector('.pct').textContent = s.out ? 'OUT' : Math.round(s.health * 100) + '%';
       el.querySelector('.hb i').style.width = (s.health * 100) + '%';
       const sink = m.sinkAt(), line = el.querySelector('.hb b') || el.querySelector('.hb').appendChild(document.createElement('b'));
-      line.style.left = (sink * 100) + '%'; line.style.display = sink > C.OUT_AT + 0.005 && !s.out ? '' : 'none';
+      line.style.left = (sink * 100) + '%'; line.style.display = sink > C.OUT_AT + 0.005 && !s.out && m.mode !== 'deathmatch' ? '' : 'none';
       const left = s.intactPlatforms().length;
       if (m.mode === 'deathmatch') {
         const ko = m.pirates.filter(q => q.home === s).reduce((a, q) => a + q.stats.knockouts, 0);
@@ -1240,8 +1241,9 @@ class Game {
       account.doubloons += total;
       account.stats.matches++; if (won) account.stats.wins++;
       account.stats.knockouts += st.knockouts; account.stats.planks += st.planks; account.stats.kegs += st.kegs;
-      // challenges: a clean win means none of your crew's respawn platforms were smashed
-      const cleanWin = won && p.home.platforms.every(pl => !pl.broken) ? 1 : 0;
+      // challenges: a clean win means none of your crew's respawn platforms were smashed (Deathmatch platforms
+      // can't be smashed, so it doesn't count there)
+      const cleanWin = won && m.mode !== 'deathmatch' && p.home.platforms.every(pl => !pl.broken) ? 1 : 0;
       const finished = m.endless ? [] : CH.addMatch(account, { ...st, win: won ? 1 : 0, cleanWin });
       const bonus = finished.reduce((a, c) => a + c.pay, 0);
       // levels: every doubloon earned in a match is a point of experience

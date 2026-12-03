@@ -87,4 +87,3 @@ export class Tutorial {
 
   close() { this.el.classList.add('hidden'); this.el.innerHTML = ''; }
 }
-export const TUTORIAL_STEPS = STEPS.length;

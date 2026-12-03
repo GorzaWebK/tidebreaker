@@ -642,7 +642,8 @@ export class BotDirector {
     let dy = yaw - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     br.holdT = (br.holdT || 0) - dt;
     // far-off shots are hopeful: a bot only takes them now and then
-    const longShot = dist > 30 && Math.random() > 0.35;
+    if (dist > 30) { br.longT = (br.longT || 0) - dt; if (br.longT <= 0) { br.longOk = Math.random() < 0.35; br.longT = 2; } }
+    const longShot = dist > 30 && !br.longOk;
     if (Math.abs(dy) < 0.05 && Math.abs(pitch - p.pitch) < 0.05 && br.holdT <= 0 && !longShot) {
       if (lob) { p.input.bomb = true; br.lob = false; } else p.input.fire = true;
       br.holdT = diff.pause * (0.5 + Math.random());

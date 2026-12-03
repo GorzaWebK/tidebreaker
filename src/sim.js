@@ -278,8 +278,8 @@ export class Match {
       w.amount = Math.max(0, Math.min(1, w.amount + (fadingOut ? -dt : dt) / C.WEATHER_FADE));
       if (fadingOut && w.amount <= 0) { this.emit({ type: 'weather', kind: 'clear', was: w.kind }); w.kind = 'clear'; w.next = this.time + rnd(...C.WEATHER_GAP); }
     }
-    this.night = Math.max(0, Math.min(1, (this.time - C.NIGHT_AT) / C.NIGHT_FADE));
-    if (this.time >= C.NIGHT_AT && !this.nightCalled) { this.nightCalled = true; this.emit({ type: 'nightfall' }); }
+    this.night = this.endless ? 0 : Math.max(0, Math.min(1, (this.time - C.NIGHT_AT) / C.NIGHT_FADE));
+    if (this.time >= C.NIGHT_AT && !this.nightCalled && !this.endless) { this.nightCalled = true; this.emit({ type: 'nightfall' }); }
   }
   // how far you can see, 1 on a clear day: bots use it so fog and night hide you from them too
   visibility() {
@@ -433,7 +433,7 @@ export class Match {
       for (const p of this.pirates) if (p.inNest === g) { p.inNest = null; p.vel.set(0, 0, 0); p.onGround = false; }
     }
     if (by && !this.friends(by, s)) by.stats.blocks += 6;
-    this.emit({ type: 'gearBroken', ship: s.id, kind: g.kind, pos: s.toWorld(tA.copy(g.pos).add(tB.set(0, 0.5, 0))) });
+    this.emit({ type: 'gearBroken', ship: s.id, kind: g.kind, n: g.n, pos: s.toWorld(tA.copy(g.pos).add(tB.set(0, 0.5, 0))) });
   }
 
   // ======================= pirates =======================

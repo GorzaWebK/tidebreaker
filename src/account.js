@@ -78,7 +78,6 @@ export const SLOTS = ['hat', 'outfit', 'beard', 'patch', 'pet', 'skin', 'trail',
 export const DEFAULTS = { hat: 'tricorn', outfit: 'stripes', beard: 'none', patch: 'none', pet: 'none', skin: 'classic', trail: 'none', emote: 'wave' };
 // hats were saved by plain id before the other sections existed; everything else is "slot:id"
 export const itemKey = it => it.slot === 'hat' ? it.id : `${it.slot}:${it.id}`;
-export const PRICES_FINAL = true;
 export const owns = (a, it) => it.price === 0 || a.owned.includes(itemKey(it));
 export const wearing = (a, it) => (a[it.slot] || DEFAULTS[it.slot]) === it.id;
 export const cosmeticsOf = a => Object.fromEntries(SLOTS.map(k => [k, a[k] || DEFAULTS[k]]));

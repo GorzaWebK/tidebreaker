@@ -52,7 +52,7 @@ export class HostSession {
 
   list() {
     if (!this.opts.pub || !this.room) return;
-    rooms.setRoom({ code: this.code, host: this.players[0].name, ships: this.opts.ships, n: this.players.length, max: MAX_PLAYERS, state: this.match ? 'playing' : 'lobby' });
+    rooms.setRoom({ code: this.code, host: this.players[0].name, ships: this.opts.ships, n: this.players.length, max: MAX_PLAYERS, state: this.match ? 'playing' : 'lobby', mode: this.opts.mode || 'classic', teams: !!this.opts.teams });
   }
 
   connect(conn) {
@@ -124,9 +124,9 @@ export class HostSession {
     // mega ships carry more crew: re-seat so nobody is past the end of a crew
     for (const pl of this.players) pl.ship = -1;
     for (const pl of this.players) pl.ship = this.quietestShip();
-    this.sendLobby();
+    this.sendLobby(); this.list();
   }
-  setTeams(on) { if (this.match) return; this.opts.teams = !!on && this.opts.ships >= 4; this.sendLobby(); }
+  setTeams(on) { if (this.match) return; this.opts.teams = !!on && this.opts.ships >= 4; this.sendLobby(); this.list(); }
 
   lobbyState(forId) {
     return { t: 'lobby', code: this.code, ships: this.opts.ships, diff: this.opts.difficulty, pub: !!this.opts.pub, bots: !this.opts.noBots, mode: this.opts.mode || 'classic', teams: !!this.opts.teams, playing: !!this.match, players: this.players.map(p => ({ id: p.id, name: p.name, ship: p.ship, host: !!p.host, you: p.id === forId })) };
@@ -284,9 +284,16 @@ export class ClientSession {
   step(dt) {
     const m = this.match, p = m.pirates[this.you];
     m.events.length = 0;
+    // the host doesn't send reload times: start them from our own shots and count them down here,
+    // so the gun boards fill up the way they do for the host
+    if (p) for (const k in p.reload) if (p.reload[k] > 0) p.reload[k] = Math.max(0, p.reload[k] - dt);
     for (const s of this.snaps) {
       applySnap(m, s.snap, this.you);
       for (const e of unpackEvents(s.ev)) {
+        if (p && e.id === this.you && m.state !== 'warmup') {
+          const g = e.type === 'gunshot' ? e.gun : e.type === 'swing' ? 'cutlass' : e.type === 'hookShot' ? 'hook' : null;
+          if (g && C.GUNS[g] && g in p.reload) p.reload[g] = C.GUNS[g].reload;
+        }
         m.events.push(e);
         if (e.type === 'push' && e.id === this.you && e.v) { p.vel.add(e.v); p.onGround = false; }
         if ((e.type === 'impact' || e.type === 'kegBoom') && e.broken && e.broken.length && m.ships[e.ship]) m.spawnDebris(m.ships[e.ship], e.broken, e.pos, e.type === 'kegBoom' ? 1.6 : 1);
